@@ -216,8 +216,7 @@ function paintFaceted(ctx: Ctx2D, w: number, h: number, c: SubjectGeometry['colo
   ctx.stroke(body)
 
   // Glass neck, brass collar and cap.
-  ctx.fillStyle = mix(c.glass, c.light, 0.3, 0.9)
-  ctx.fill(neck)
+  paintNeck(ctx, neck, w, c)
   paintMetal(ctx, collar, 0.355 * w, 0.645 * w, c.metal, 0.75)
   paintMetal(ctx, cap, 0.31 * w, 0.69 * w, c.metal, 1)
   ctx.save()
@@ -325,8 +324,7 @@ function paintRound(ctx: Ctx2D, w: number, h: number, c: SubjectGeometry['colors
   ctx.strokeStyle = withAlpha(c.light, 0.45)
   ctx.stroke(body)
 
-  ctx.fillStyle = mix(c.glass, c.light, 0.3, 0.9)
-  ctx.fill(neck)
+  paintNeck(ctx, neck, w, c)
   paintMetal(ctx, collar, 0.39 * w, 0.61 * w, c.metal, 0.8)
   paintMetal(ctx, cap, 0.335 * w, 0.665 * w, c.metal, 1)
   ctx.save()
@@ -340,6 +338,20 @@ function paintRound(ctx: Ctx2D, w: number, h: number, c: SubjectGeometry['colors
 }
 
 // ---------------------------------------------------------------- shared
+
+/** Glass neck: dark refractive edges and a bright core, like the body. */
+function paintNeck(ctx: Ctx2D, neck: Path2D, w: number, c: SubjectGeometry['colors']): void {
+  const g = ctx.createLinearGradient(0.4 * w, 0, 0.6 * w, 0)
+  g.addColorStop(0, mix(c.glass, BLACK, 0.55, 0.95))
+  g.addColorStop(0.3, mix(c.glass, c.light, 0.45, 0.9))
+  g.addColorStop(0.55, mix(c.glass, c.light, 0.15, 0.85))
+  g.addColorStop(1, mix(c.glass, BLACK, 0.6, 0.95))
+  ctx.fillStyle = g
+  ctx.fill(neck)
+  ctx.lineWidth = 0.004 * w
+  ctx.strokeStyle = withAlpha(c.light, 0.35)
+  ctx.stroke(neck)
+}
 
 function paintMetal(ctx: Ctx2D, path: Path2D, x0: number, x1: number, metal: string, strength: number): void {
   const g = ctx.createLinearGradient(x0, 0, x1, 0)

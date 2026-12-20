@@ -27,6 +27,12 @@ export function LayersPanel() {
           Reset view
         </button>
       </header>
+      <div className={`row campaign-row ${selection.kind === 'project' ? 'is-selected' : ''}`}>
+        <button type="button" className="row-main" aria-current={selection.kind === 'project' || undefined} onClick={() => actions.select({ kind: 'project' })}>
+          <span className="row-label">Campaign settings</span>
+          <span className="muted small">title · palette</span>
+        </button>
+      </div>
       <ul className="role-list">
         {ROLE_ORDER.map((role) => {
           const items = itemsFor(role)

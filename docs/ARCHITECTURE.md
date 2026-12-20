@@ -69,6 +69,8 @@ Expose only operations needed by the current milestone. Serve the built web bund
 | Operations | Expected behavior |
 | --- | --- |
 | `GET /api/health` | Service and format versions, capability flags and missing optional tools. No secrets or absolute paths. |
+| `GET /api/briefs` | M2: the sample briefs in `examples/briefs/` with their validation result, and the installed templates. Read-only. |
+| `GET /api/projects/:id/assets/:file` | M2: serve one working asset (PNG, JPEG or WebP) from the project's `assets/` folder by exact name; nothing else is reachable. |
 | `GET /api/reference/:id` | M1 only: the read-only trusted reference source (`aurel`), validated by the server with the shared core loader and returned as raw documents for the browser to validate again. Superseded for user work by the project routes in T04. |
 | `GET /api/projects` and `POST /api/projects` | List project summaries or create a new ID from a validated template brief. |
 | `GET /api/projects/:id` and `PUT /api/projects/:id` | Load or save with expected revision. Return the new revision or a 409 conflict. Never silently overwrite a newer draft. |
@@ -79,6 +81,8 @@ Expose only operations needed by the current milestone. Serve the built web bund
 | `POST /api/player/activate` | Validate an installed package and switch the local active pointer. Retain the last working selection. |
 
 For hardware mode, use a short-lived local session tied to the current package, player and profile. A same-origin WebSocket can carry playback epoch, frame index and explicit state transitions to the local service. The service reads the validated track and maps it to the authorized device. Drop late or previous-session messages. A second browser tab must not take over active output silently.
+
+Implemented in M2 (`src/server/app.ts`, `src/server/workspace.ts`): `GET/POST /api/projects` (POST takes a `brief`, `fromReference` or `documents` with optional `assetsFrom`), `GET/PUT /api/projects/:id` with `expectedRevision` and 409 `currentRevision`, `POST /api/projects/:id/duplicate` and `POST /api/projects/:id/assets` (raw image body, `x-asset-credit` and `x-file-name` headers, 20 MB). Every non-GET request must carry `x-immersive-client: studio`; a foreign page cannot add it without a CORS preflight, which is never granted. JSON bodies are limited to 2 MB.
 
 ## File safety and failure recovery
 

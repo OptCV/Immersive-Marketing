@@ -1,4 +1,4 @@
-import { checkHealth, loadReference } from '../api.ts'
+import { checkHealth, openInitial, openProject, redo, saveAsCopy, saveProject, undo } from '../api.ts'
 import { actions, store, useStudio } from '../store.ts'
 import { LightIcon, ScreenIcon, ZonesIcon } from './icons.tsx'
 
@@ -6,25 +6,48 @@ export function Toolbar() {
   const project = useStudio((s) => s.base)
   const health = useStudio((s) => s.health)
   const drawer = useStudio((s) => s.drawer)
+  const readOnly = useStudio((s) => s.readOnly)
+  const dirty = useStudio((s) => s.dirty)
+  const save = useStudio((s) => s.save)
+  const revision = useStudio((s) => s.saved?.revision)
+  const canUndo = useStudio((s) => s.undoStack.length > 0)
+  const canRedo = useStudio((s) => s.redoStack.length > 0)
+  const status = readOnly ? 'Reference · read-only' : save.status === 'saving' ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'
   return (
     <header className="toolbar">
       <div className="brand" aria-label="Immersive Studio by Velazquez Dev">
         <span className="brand-mark" aria-hidden="true" />
         <span className="brand-name">Immersive Studio</span>
       </div>
+      <button type="button" className="button" onClick={() => store.set({ dialog: 'projects' })} title="Open, duplicate or create campaigns">
+        Projects
+      </button>
       <button type="button" className="drawer-toggle layers-toggle" aria-pressed={drawer === 'layers'} onClick={() => store.set({ drawer: drawer === 'layers' ? 'none' : 'layers' })}>
         Roles
       </button>
       {project && (
         <div className="identity">
           <h1 className="title">{project.campaign.title}</h1>
-          <span className="tag">r{project.campaign.revision}</span>
-          <span className="tag subtle" title="The reference example is read-only. Saving arrives in M2 (T04).">
-            Reference · saved
+          {revision !== undefined && <span className="tag">r{revision}</span>}
+          <span className={`tag save-state ${dirty ? 'is-dirty' : ''} ${readOnly ? 'subtle' : ''}`} role="status" data-testid="save-state">
+            {status}
           </span>
         </div>
       )}
       <div className="spacer" />
+      {!readOnly && (
+        <div className="button-group" role="group" aria-label="Edit history">
+          <button type="button" className="button" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">
+            Undo
+          </button>
+          <button type="button" className="button" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">
+            Redo
+          </button>
+          <button type="button" className="button primary-solid" onClick={() => void saveProject()} disabled={!dirty || save.status === 'saving'} title="Save a new revision (Ctrl+S)">
+            Save
+          </button>
+        </div>
+      )}
       <span className="context-label" title="Editable source preview. Package review and installed playback arrive in M4.">
         Source preview
       </span>
@@ -47,6 +70,44 @@ export function Toolbar() {
   )
 }
 
+/** Shown under the toolbar when a save was refused. Never overwrites a newer revision silently. */
+export function SaveBanner() {
+  const save = useStudio((s) => s.save)
+  const source = useStudio((s) => s.source)
+  if (save.status === 'conflict' && source?.kind === 'project')
+    return (
+      <div className="save-banner is-conflict" role="alert">
+        <strong>Not saved.</strong> This project was saved elsewhere (now revision {save.currentRevision}). Your changes are still here.
+        <button type="button" className="button" onClick={() => void saveAsCopy()}>
+          Save my version as a copy
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            if (window.confirm('Discard your unsaved changes and open the latest revision?')) {
+              store.set({ dirty: false })
+              void openProject(source.id)
+            }
+          }}
+        >
+          Open the latest revision
+        </button>
+      </div>
+    )
+  if (save.status === 'error')
+    return (
+      <div className="save-banner is-error" role="alert">
+        <strong>Not saved.</strong> {save.message}
+        {save.issues.length > 0 && <span className="mono"> {save.issues.slice(0, 3).join(' · ')}</span>}
+        <button type="button" className="button" onClick={() => void saveProject()}>
+          Retry
+        </button>
+      </div>
+    )
+  return null
+}
+
 function HealthChip({ health }: { health: ReturnType<typeof store.get>['health'] }) {
   if (health.status === 'checking') return <span className="health" role="status">Checking service…</span>
   if (health.status === 'error')
@@ -60,7 +121,7 @@ function HealthChip({ health }: { health: ReturnType<typeof store.get>['health']
           onClick={() => {
             void checkHealth()
             // Recover a campaign that failed to open while the service was down.
-            if (store.get().load.status === 'error') void loadReference()
+            if (store.get().load.status === 'error') void openInitial()
           }}
         >
           Retry

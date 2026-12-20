@@ -34,6 +34,7 @@ export const MAX_CUES = 64
 export const MAX_ASSETS = 64
 export const MAX_KEYS_PER_TRACK = 256
 export const MAX_ZONES = 4096
+export const MAX_IMAGE_SIDE = 8192
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'must be a lowercase identifier using a-z, 0-9 and hyphens')
 const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/, 'must start with a letter and use letters, digits, _ or -')
@@ -88,6 +89,9 @@ export const fileAssetSchema = z.strictObject({
   path: z.string(),
   mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   credit: z.string().min(1).max(500),
+  /** Decoded pixel size, recorded at import so the pure evaluator can fit without stretching. */
+  width: z.number().int().positive().max(MAX_IMAGE_SIDE),
+  height: z.number().int().positive().max(MAX_IMAGE_SIDE),
 })
 
 export type StoneStageAsset = z.infer<(typeof generatorAssetSchemas)['stoneStage']>

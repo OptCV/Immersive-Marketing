@@ -54,7 +54,16 @@ The scene lists `elements`. Every element has a unique `id`, `role`, explicit nu
 - An `asset` element may carry `subjectId` to attach packaging to a subject. Bindings are checked for existence and cycles before role rules. Effects (`shadow`, `glint`, `trail`) must bind to an artwork element in the `subject` role.
 - A `trail` element carries its own `edge`, `peakMarker`, `attackFrames` and `releaseFrames`. Its head reaches the named display edge at the marker frame.
 - Cues accept optional `easing` (default `smoothstep`) and `blend` (`mix` default, or `add`). `hold` defaults `fadeInFrames` and `fadeOutFrames` to 0.
-- File assets are validated (relative containment, PNG, JPEG or WebP, credit) but are not drawn before local import lands in T04; the loader reports a warning. `flattened` sources are rejected by the layered loader until T06.
+- File assets carry `id`, `path`, `mediaType`, `credit` and the decoded `width` and `height` (required since M2, recorded by the service at import) so the pure evaluator can fit artwork without stretching. Paths are relative to the project root (`assets/<file>`). An imported subject's own alpha is its mask for the glint; its box contain-fit and base anchor keep the shadow and baseline. `flattened` sources are rejected by the layered loader until T06.
+- The `stoneStage` set centers its plinth and key light under the first subject's saved position, and sizes the plinth from the canvas, never from the product, so replacing the product never moves the stage.
+
+### Workspace projects (M2)
+
+A saved project is `projects/<id>/current.json` (pointer to the published revision), `revisions/<n>/` (immutable `campaign.json`, `scene.json`, `cues.json`), `assets/` (working copies) and `originals/` (unchanged uploads with a credit note and SHA-256). The service owns `id` and `revision` inside `campaign.json`. `bun run validate-ad` accepts a project directory and checks its current revision.
+
+### Briefs and template v1 rules
+
+A brief may add an optional `canvas` (even pixel width and height). Wider than tall selects the landscape layout (product left, copy right, zone layout 32/18/32/18); otherwise the portrait reference layout is used. `fragrance-window` v1 reproduces the AUREL source exactly from the Golden Hour brief. For other briefs: every cue uses `palette.light`; the bloom uses `lightIntensity`; the dawn, sweep and hold intensities are the reference values (0.18, 0.42, 0.16) scaled by `lightIntensity / 0.55`; `baseColor` is the reference `#160B08` scaled channel-wise in linear light by `light / #FFC276`. `glintExit` must be in 151–299 so the glint keys stay ordered.
 
 ## Briefs and validation
 

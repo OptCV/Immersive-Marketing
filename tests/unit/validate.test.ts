@@ -112,7 +112,7 @@ describe('rejections name the file, element and field', () => {
     expect(errorsOf((d) => (d.campaign.scene = 'https://example.com/scene.json'))).toContain(
       'campaign.json · scene must be a local file, not a URL or remote reference',
     )
-    const errors = errorsOf((d) => d.campaign.assets.push({ id: 'photo', path: 'assets/../../secret.png', mediaType: 'image/png', credit: 'x' }))
+    const errors = errorsOf((d) => d.campaign.assets.push({ id: 'photo', path: 'assets/../../secret.png', mediaType: 'image/png', credit: 'x', width: 10, height: 10 }))
     expect(errors).toContain('campaign.json · photo · path escapes the project directory')
   })
 

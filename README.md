@@ -50,21 +50,25 @@ Inspect the working tree and STATUS.md. Recover any partial work before adding f
 
 The [AUREL project](examples/aurel/campaign.json), [scene](examples/aurel/scene.json) and [cues](examples/aurel/cues.json) define the first build target. The built-in artwork generators still need implementation. The two [warm](examples/briefs/golden-hour.json) and [cool](examples/briefs/blue-hour.json) briefs test reuse. Both [100-zone](examples/profiles/virtual-100.json) and [reversed 200-LED](examples/profiles/reversed-200.json) profiles are simulated. No network destination is included.
 
-## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge, 2026-12-19)
+## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge, 2026-12-19, M1 + M2)
 
-M1 is implemented: the AUREL browser demonstration runs from a local loopback service. FFmpeg, hardware, a camera and internet access are not needed. M3 adds local FFmpeg and ffprobe for rendering. A cloud account, WSL and Docker are unnecessary.
+M1 and M2 are implemented: the AUREL browser demonstration runs from a local loopback service, and designers can duplicate, create from a brief, edit, replace the product, save and reopen campaigns. FFmpeg, hardware, a camera and internet access are not needed. M3 adds local FFmpeg and ffprobe for rendering. A cloud account, WSL and Docker are unnecessary.
 
 ```powershell
 bun install            # dependencies from bun.lock
 bun run doctor         # toolchain, ports, reference validity, optional tools
 bun run demo           # build, then open http://127.0.0.1:4317/ (Ctrl+C stops)
 bun run dev            # Vite UI http://127.0.0.1:5173/ + service :4317 (Ctrl+C stops both)
-bun run check          # type checks, 76 headless tests, build, browser walkthrough
+bun run check          # type checks, headless tests, build, M1 + M2 browser walkthroughs
 bun run build          # production bundle in dist/
+bun run validate-ad ./examples/aurel                     # validate a source directory or workspace project
+bun run create-ad ./examples/briefs/blue-hour.json       # new project from a brief (add --canvas 1920x1080)
 ```
 
-Other commands: `bun run test` (headless tests only), `bun run test:e2e` (browser walkthrough; screenshots in `proofs/m1/`), `bun run check -- --fast` (skip the browser), `bun run demo -- --no-build --open`. Change the port with `$env:IMMERSIVE_PORT=4318`. Browser tests drive the installed Microsoft Edge or Google Chrome through `playwright-core`; with neither installed they are reported as skipped.
+Other commands: `bun run test` (headless tests only), `bun run test:e2e` (browser walkthroughs; screenshots in `proofs/m1/` and `proofs/m2/`), `bun run check -- --fast` (skip the browser), `bun run demo -- --no-build --open`. Change the port with `$env:IMMERSIVE_PORT=4318`. Browser tests drive the installed Microsoft Edge or Google Chrome through `playwright-core`; with neither installed they are reported as skipped.
 
-**In the Studio.** Space plays or pauses, ← and → step one frame, Home returns to frame 0. The left panel hides or solos roles and elements for inspection only. **Wall light** and **Zones** sit above the display. Select the `glintExit` marker chip to move the shared marker temporarily; **Reset to 180** restores it. **Clean screen** shows the bare advertisement fullscreen; Escape returns. `?frame=180` opens paused on a frame.
+**In the Studio.** Space plays or pauses, ← and → step one frame, Home returns to frame 0. The left panel hides or solos roles and elements for inspection only. **Wall light** and **Zones** sit above the display. Select the `glintExit` marker chip to move the shared marker temporarily; **Reset to 180** restores it. **Clean screen** shows the bare advertisement fullscreen; Escape returns. `?frame=180` opens paused on a frame; `?project=<id>` opens a workspace project.
+
+**Your campaigns** live in `workspace\projects\<id>\` (git-ignored; set `$env:IMMERSIVE_WORKSPACE` to move it). Each save is an immutable revision. Open **Projects** to duplicate the read-only reference, open your projects or create one from a brief. See the [designer guide](docs/DESIGNER_GUIDE.md) for the annotated brief, editing, product replacement and conflicts.
 
 Keep private campaigns, generated exports, local controller settings and secrets out of version control. Keep the reference project, tests, lockfile and handoff in it.

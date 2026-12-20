@@ -2,7 +2,7 @@
 // never in project data. Per-frame pixels never enter this store.
 import { useSyncExternalStore } from 'react'
 import type { Role } from '../core/schema.ts'
-import type { ValidatedProject } from '../core/validate.ts'
+import type { SourceDocuments, ValidatedProject } from '../core/validate.ts'
 
 export type Health =
   | { status: 'checking' }
@@ -25,7 +25,33 @@ export type InspectionState = {
 
 export const EMPTY_INSPECTION: InspectionState = { hiddenRoles: [], hiddenElements: [], soloRoles: [], soloElements: [] }
 
+export type ProjectSource = { kind: 'reference'; id: string } | { kind: 'project'; id: string }
+
+export type SaveState =
+  | { status: 'idle' }
+  | { status: 'saving' }
+  | { status: 'saved'; at: number }
+  | { status: 'conflict'; currentRevision: number }
+  | { status: 'error'; message: string; issues: string[] }
+
 export type StudioState = {
+  /** Where the open campaign comes from. References are read-only. */
+  source: ProjectSource | null
+  readOnly: boolean
+  /** Last saved documents and revision (server truth). */
+  saved: { documents: SourceDocuments; revision: number } | null
+  /** Editable documents; identical to saved.documents until the first edit. */
+  draft: SourceDocuments | null
+  dirty: boolean
+  undoStack: SourceDocuments[]
+  redoStack: SourceDocuments[]
+  save: SaveState
+  /** Why the last edit was refused, if it was. */
+  editError: string | null
+  dialog: 'none' | 'projects'
+  /** Bumped when an imported image finishes loading, to trigger a redraw. */
+  assetsVersion: number
+  assetErrors: Record<string, string>
   health: Health
   load: { status: 'loading' | 'ready' | 'error'; errors: string[]; warnings: string[] }
   /** Validated reference project exactly as saved. */
@@ -72,6 +98,18 @@ export function createStore<T extends object>(initial: T) {
 }
 
 export const store = createStore<StudioState>({
+  source: null,
+  readOnly: true,
+  saved: null,
+  draft: null,
+  dirty: false,
+  undoStack: [],
+  redoStack: [],
+  save: { status: 'idle' },
+  editError: null,
+  dialog: 'none',
+  assetsVersion: 0,
+  assetErrors: {},
   health: { status: 'checking' },
   load: { status: 'loading', errors: [], warnings: [] },
   base: null,

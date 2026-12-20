@@ -1,19 +1,28 @@
 // The one Canvas 2D renderer, shared by Studio preview and (later) frame capture.
 // Input: an EvaluatedScene. Output: pixels of the clean advertisement only —
 // environmental lighting is never painted here.
-import type { EvaluatedScene } from '../core/evaluate.ts'
+import type { EvaluatedScene, ImageRef, SubjectGeometry } from '../core/evaluate.ts'
 import { bottleKey, renderBottleSprites, type BottleSprites } from './bottle.ts'
 import { drawDust } from './dust.ts'
 import { drawGlint, drawShadow, drawTrail } from './effects.ts'
 import { renderStageSprite, stageKey } from './stage.ts'
-import { SpriteCache, type Ctx2D, type Surface } from './surface.ts'
+import { SpriteCache, context2d, createSurface, type Ctx2D, type Surface } from './surface.ts'
 import { drawText, type TextReport } from './text.ts'
 
-export type RenderReport = { text: TextReport[]; ms: number }
+export type RenderReport = { text: TextReport[]; ms: number; missingImages: string[] }
+
+/** Supplies decoded project-local images by relative path. Loading and I/O stay outside the renderer. */
+export type ImageSource = {
+  get(ref: ImageRef): (CanvasImageSource & { width: number; height: number }) | undefined
+}
+
+const NO_IMAGES: ImageSource = { get: () => undefined }
 
 export class SceneRenderer {
   private sprites = new SpriteCache(24)
   private bottles = new Map<string, BottleSprites>()
+
+  constructor(private images: ImageSource = NO_IMAGES) {}
 
   /** Render `scene` into a context whose backing store is `pixelWidth` wide. */
   render(ctx: Ctx2D, scene: EvaluatedScene, pixelWidth: number): RenderReport {
@@ -33,6 +42,7 @@ export class SceneRenderer {
     ctx.clip()
 
     const text: TextReport[] = []
+    const missingImages: string[] = []
     for (const op of scene.ops) {
       if (op.opacity <= 0) continue
       switch (op.type) {
@@ -52,6 +62,18 @@ export class SceneRenderer {
           })
           break
         }
+        case 'image': {
+          const img = this.images.get(op.image)
+          if (!img) {
+            missingImages.push(op.image.path)
+            break
+          }
+          this.withSubjectTransform(ctx, op.anchor, op.rotation, () => {
+            ctx.globalAlpha = op.opacity
+            ctx.drawImage(img, op.rect.x, op.rect.y, op.rect.w, op.rect.h)
+          })
+          break
+        }
         case 'goldDust':
           drawDust(ctx, op)
           break
@@ -59,7 +81,8 @@ export class SceneRenderer {
           drawShadow(ctx, op)
           break
         case 'glint': {
-          const b = this.bottle(op.subject, scale)
+          const b = this.maskFor(op.subject, scale)
+          if (!b) break
           this.withSubjectTransform(ctx, op.subject.anchor, op.subject.rotation, () => drawGlint(ctx, op, b.mask, b.pad, scale))
           break
         }
@@ -73,7 +96,7 @@ export class SceneRenderer {
     }
     ctx.restore()
     const t1 = typeof performance !== 'undefined' ? performance.now() : 0
-    return { text, ms: t1 - t0 }
+    return { text, ms: t1 - t0, missingImages }
   }
 
   private bottle(subject: Parameters<typeof bottleKey>[0], scale: number): BottleSprites {
@@ -85,6 +108,26 @@ export class SceneRenderer {
       while (this.bottles.size > 8) this.bottles.delete(this.bottles.keys().next().value as string)
     }
     return hit
+  }
+
+  /** Alpha mask of the subject: the built-in silhouette or the imported image's own alpha. */
+  private maskFor(subject: SubjectGeometry, scale: number): { mask: Surface; pad: number } | undefined {
+    if (subject.shape !== 'image') return this.bottle(subject, scale)
+    const ref = subject.image
+    const img = ref && this.images.get(ref)
+    if (!ref || !img) return undefined
+    const pad = 2
+    const key = ['mask', ref.path, scale.toFixed(4), subject.rect.w.toFixed(2), subject.rect.h.toFixed(2)].join('|')
+    const mask = this.sprites.get(key, () => {
+      const surface = createSurface(subject.rect.w * scale + pad * 2, subject.rect.h * scale + pad * 2)
+      const m = context2d(surface)
+      m.drawImage(img, pad, pad, subject.rect.w * scale, subject.rect.h * scale)
+      m.globalCompositeOperation = 'source-in'
+      m.fillStyle = '#fff'
+      m.fillRect(0, 0, surface.width, surface.height)
+      return surface
+    })
+    return { mask, pad }
   }
 
   private drawSprite(ctx: Ctx2D, sprite: Surface, pad: number, rect: { x: number; y: number }, scale: number): void {

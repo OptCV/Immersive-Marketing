@@ -29,9 +29,14 @@ export type Point = readonly [number, number]
 export const BOTTLE_ASPECT = { faceted: 0.6, round: 0.66 } as const
 export const DEFAULT_GROUND = 0.71
 
+/** A project-local raster file, already validated and measured at import. */
+export type ImageRef = { assetId: string; path: string; width: number; height: number }
+
 export type SubjectGeometry = {
   elementId: string
-  shape: PerfumeBottleAsset['shape']
+  /** Built-in silhouette, or 'image' for imported artwork whose alpha is the mask. */
+  shape: PerfumeBottleAsset['shape'] | 'image'
+  image?: ImageRef
   /** Bounding box of the artwork in canvas pixels. */
   rect: Rect
   /** Anchor (base) point in canvas pixels. */
@@ -49,11 +54,14 @@ export type DrawOp =
       type: 'stoneStage'
       rect: Rect
       offset: Point
+      groundX: number
       groundY: number
+      plinthRadius: number
       textureSeed: number
       colors: { back: string; light: string; metal: string }
     })
   | (OpBase & { type: 'perfumeBottle'; subject: SubjectGeometry })
+  | (OpBase & { type: 'image'; image: ImageRef; rect: Rect; anchor: Point; rotation: number; subject?: SubjectGeometry })
   | (OpBase & { type: 'goldDust'; plane: 'back' | 'front'; particles: Particle[]; color: string; glow: string })
   | (OpBase & { type: 'shadow'; subject: SubjectGeometry; color: string })
   | (OpBase & { type: 'glint'; subject: SubjectGeometry; progress: number; color: string })
@@ -123,16 +131,25 @@ function isActive(el: ResolvedElement, frame: number): boolean {
   return frame >= el.interval[0] && frame < el.interval[1]
 }
 
+/** Intrinsic width ÷ height of an artwork asset, when it has one. */
+export function artworkAspect(project: ValidatedProject, assetId: string): number | undefined {
+  const asset = project.assets[assetId]
+  if (!asset) return undefined
+  if ('path' in asset) return asset.width / asset.height
+  if (asset.generator === 'perfumeBottle') return BOTTLE_ASPECT[asset.shape]
+  return undefined
+}
+
 /** Geometry of a subject artwork at a frame, whether or not it is drawn. */
 export function subjectGeometry(project: ValidatedProject, el: ResolvedElement, frame: number): SubjectGeometry | undefined {
   if (el.kind !== 'asset') return undefined
   const asset = project.assets[el.assetId]
-  if (!asset || !('generator' in asset) || asset.generator !== 'perfumeBottle') return undefined
+  const aspect = artworkAspect(project, el.assetId)
+  if (!asset || aspect === undefined) return undefined
   const { width: W, height: H } = project.campaign.canvas
   const box = el.box ?? [1, 1]
   const boxW = box[0] * W
   const boxH = box[1] * H
-  const aspect = BOTTLE_ASPECT[asset.shape]
   const fit = el.fit ?? 'contain'
   const heightLimited = fit === 'contain' ? boxW / boxH > aspect : boxW / boxH < aspect
   let h = heightLimited ? boxH : boxW / aspect
@@ -146,7 +163,8 @@ export function subjectGeometry(project: ValidatedProject, el: ResolvedElement, 
   const [ax, ay] = el.anchor ?? [0.5, 0.5]
   return {
     elementId: el.id,
-    shape: asset.shape,
+    shape: 'path' in asset ? 'image' : asset.generator === 'perfumeBottle' ? asset.shape : 'image',
+    ...('path' in asset ? { image: { assetId: asset.id, path: asset.path, width: asset.width, height: asset.height } } : {}),
     rect: { x: px - ax * w, y: py - ay * h, w, h },
     anchor: [px, py],
     rotation: sampleTrack(el.resolvedTracks.rotation, frame, el.rotation ?? 0),
@@ -246,6 +264,9 @@ export function evaluateScene(
   }
   const firstSubject = project.elements.find((el) => el.role === 'subject' && el.position)
   const groundY = (firstSubject?.position?.[1] ?? DEFAULT_GROUND) * H
+  const groundX = (firstSubject?.position?.[0] ?? 0.5) * W
+  // The plinth is sized from the set, not the product, so replacing a product never moves the stage.
+  const plinthRadius = Math.min(W * 0.37, H * 0.38)
 
   const keepOut: [number, number][] = project.elements
     .filter((el) => el.kind === 'text' && el.role === 'branding')
@@ -296,7 +317,21 @@ export function evaluateScene(
     switch (el.kind) {
       case 'asset': {
         const asset = project.assets[el.assetId]
-        if (!asset || !('generator' in asset)) break
+        if (!asset) break
+        if ('path' in asset) {
+          const g = subjectGeometry(project, el, frame)
+          if (!g) break
+          op = {
+            ...base,
+            type: 'image',
+            image: g.image!,
+            rect: g.rect,
+            anchor: g.anchor,
+            rotation: g.rotation,
+            ...(el.role === 'subject' ? { subject: g } : {}),
+          }
+          break
+        }
         if (asset.generator === 'stoneStage') {
           const a = asset as StoneStageAsset
           const ox = a.overscan * W
@@ -306,7 +341,9 @@ export function evaluateScene(
             type: 'stoneStage',
             rect: { x: -ox, y: -oy, w: W + 2 * ox, h: H + 2 * oy },
             offset: [0, 0],
+            groundX,
             groundY,
+            plinthRadius,
             textureSeed: hashSeed(campaign.seed, el.id),
             colors: {
               back: paletteColor(project, 'back', '#291332'),

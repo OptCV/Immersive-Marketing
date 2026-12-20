@@ -9,8 +9,8 @@ import { context2d, createSurface, type Ctx2D, type Surface } from './surface.ts
 export type StageOp = Extract<DrawOp, { type: 'stoneStage' }>
 
 export function stageKey(op: StageOp, scale: number, canvasW: number, canvasH: number): string {
-  const { rect, groundY, textureSeed, colors } = op
-  return ['stage', scale.toFixed(4), canvasW, canvasH, rect.x, rect.y, rect.w, rect.h, groundY, textureSeed, colors.back, colors.light, colors.metal].join('|')
+  const { rect, groundX, groundY, plinthRadius, textureSeed, colors } = op
+  return ['stage', scale.toFixed(4), canvasW, canvasH, rect.x, rect.y, rect.w, rect.h, groundX, groundY, plinthRadius, textureSeed, colors.back, colors.light, colors.metal].join('|')
 }
 
 export function renderStageSprite(op: StageOp, scale: number, W: number, H: number): Surface {
@@ -46,7 +46,11 @@ function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
   ctx.fillRect(x0, y0, rect.w, rect.h)
 
   // Warm key light behind the product.
-  const halo = ctx.createRadialGradient(W * 0.5, H * 0.43, 0, W * 0.5, H * 0.43, H * 0.6)
+  // Everything that belongs to the set is placed relative to the product's ground point.
+  const gx = op.groundX
+  const r = op.plinthRadius
+  const keyY = g - 0.28 * H
+  const halo = ctx.createRadialGradient(gx, keyY, 0, gx, keyY, H * 0.6)
   halo.addColorStop(0, withAlpha(light, 0.22))
   halo.addColorStop(0.35, withAlpha(light, 0.08))
   halo.addColorStop(1, withAlpha(light, 0))
@@ -60,10 +64,10 @@ function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
   shaft.addColorStop(1, withAlpha(light, 0.015))
   ctx.fillStyle = shaft
   ctx.beginPath()
-  ctx.moveTo(W * 0.4, y0)
-  ctx.lineTo(W * 0.6, y0)
-  ctx.lineTo(W * 0.86, horizon)
-  ctx.lineTo(W * 0.14, horizon)
+  ctx.moveTo(gx - r * 0.27, y0)
+  ctx.lineTo(gx + r * 0.27, y0)
+  ctx.lineTo(gx + r * 0.973, horizon)
+  ctx.lineTo(gx - r * 0.973, horizon)
   ctx.closePath()
   ctx.filter = `blur(${Math.round(W * 0.03)}px)`
   ctx.fill()
@@ -78,9 +82,9 @@ function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
   ctx.fillRect(x0, horizon - 0.02 * H, rect.w, 0.04 * H)
 
   ctx.save()
-  ctx.translate(W * 0.5, horizon + 0.03 * H)
+  ctx.translate(gx, horizon + 0.03 * H)
   ctx.scale(1, 0.18)
-  const sheen = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.7)
+  const sheen = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.89)
   sheen.addColorStop(0, withAlpha(light, 0.1))
   sheen.addColorStop(1, withAlpha(light, 0))
   ctx.fillStyle = sheen
@@ -114,9 +118,9 @@ function paintPlinth(ctx: Ctx2D, op: StageOp, W: number, H: number, bottom: numb
   const { back, light, metal } = op.colors
   const stone = mix(back, '#6A6366', 0.42)
   const stoneRgb = rgbOf(stone)
-  const cx = W * 0.5
+  const cx = op.groundX
   const top = op.groundY
-  const rx = W * 0.37
+  const rx = op.plinthRadius
   const ry = H * 0.03
 
   const body = new Path2D()

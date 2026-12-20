@@ -6,6 +6,7 @@ import { formatIssue, loadProject } from '../src/core/validate.ts'
 import { DEFAULT_PORT, DEV_UI_PORT, LOOPBACK_HOST } from '../src/server/config.ts'
 import { probeOptionalTools } from '../src/server/tools.ts'
 import { ROOT, findBrowser } from './lib.ts'
+import { Workspace } from '../src/server/workspace.ts'
 
 type Line = { level: 'ok' | 'warn' | 'fail' | 'info'; label: string; detail: string }
 const lines: Line[] = []
@@ -29,6 +30,17 @@ try {
   add(result.ok ? 'ok' : 'fail', 'Reference AUREL', result.ok ? `valid · ${result.warnings.length} warnings` : result.errors.map(formatIssue).join('; '))
 } catch (error) {
   add('fail', 'Reference AUREL', (error as Error).message)
+}
+
+// Workspace (local campaigns; outside examples/ and git)
+const workspaceDir = resolve(ROOT, process.env.IMMERSIVE_WORKSPACE ?? 'workspace')
+try {
+  const ws = new Workspace(workspaceDir)
+  await ws.init()
+  const projects = await ws.list()
+  add('ok', 'Workspace', `${workspaceDir} · ${projects.length} project(s)`)
+} catch (error) {
+  add('fail', 'Workspace', `${workspaceDir} is not writable: ${(error as Error).message}`)
 }
 
 // Ports
@@ -57,5 +69,5 @@ const icon = { ok: '✓', warn: '!', fail: '✗', info: '·' }
 console.log('\nImmersive Studio · doctor\n')
 for (const l of lines) console.log(`  ${icon[l.level]} ${l.label.padEnd(18)} ${l.detail}`)
 const failed = lines.some((l) => l.level === 'fail')
-console.log(failed ? '\nSome M1 requirements are missing. Fix the ✗ lines above.\n' : '\nReady for M1: bun run demo  (or bun run dev)\n')
+console.log(failed ? '\nSome M1 requirements are missing. Fix the ✗ lines above.\n' : '\nReady: bun run demo  (or bun run dev)\n')
 process.exit(failed ? 1 : 0)

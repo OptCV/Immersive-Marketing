@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { createApp } from './app.ts'
 import { LOOPBACK_HOST, resolvePort } from './config.ts'
 import { probeOptionalTools } from './tools.ts'
+import { Workspace } from './workspace.ts'
 
 const argv = process.argv.slice(2)
 const arg = (name: string) => {
@@ -24,7 +25,19 @@ if (staticDir && !existsSync(resolve(staticDir, 'index.html'))) {
 }
 
 const tools = await probeOptionalTools()
-const app = createApp({ root, mode, tools, ...(staticDir ? { staticDir } : {}) })
+
+// App-owned working directory for campaigns: outside examples/ and the web root.
+const workspaceDir = resolve(root, arg('--workspace') ?? process.env.IMMERSIVE_WORKSPACE ?? 'workspace')
+const workspace = new Workspace(workspaceDir)
+try {
+  const { removed } = await workspace.init()
+  if (removed.length) console.log(`[service] Removed ${removed.length} leftover(s) of interrupted writes: ${removed.join(', ')}`)
+} catch (error) {
+  console.error(`Could not prepare the workspace at ${workspaceDir}: ${(error as Error).message}`)
+  process.exit(1)
+}
+
+const app = createApp({ root, mode, tools, workspace, ...(staticDir ? { staticDir } : {}) })
 
 let server: ReturnType<typeof Bun.serve>
 try {
@@ -42,6 +55,7 @@ try {
 
 const missing = tools.filter((t) => !t.available).map((t) => t.name)
 console.log(`[service] Immersive Studio ${mode} service on http://${LOOPBACK_HOST}:${server.port} (loopback only)`)
+console.log(`[service] Workspace: ${workspaceDir}`)
 if (missing.length) console.log(`[service] Optional tools not found: ${missing.join(', ')} (needed from M3; preview is unaffected)`)
 
 let stopping = false

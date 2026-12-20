@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { evaluateScene, type Rect } from '../../core/evaluate.ts'
 import { SceneRenderer } from '../../render/renderer.ts'
 import { drawWall } from '../../render/wall.ts'
+import { imageCache } from '../images.ts'
 import { store, useStudio, type StudioState } from '../store.ts'
 
 type Layout = { cssW: number; cssH: number; screen: Rect; bezel: number; dpr: number }
@@ -29,7 +30,7 @@ function computeLayout(availW: number, availH: number, canvasW: number, canvasH:
   return { cssW: availW, cssH: availH, screen: { x: (availW - w) / 2, y: (availH - h) / 2, w, h }, bezel, dpr }
 }
 
-const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady']
+const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady', 'assetsVersion']
 
 export function Stage() {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -75,7 +76,7 @@ export function Stage() {
     const wallCtx = wall.getContext('2d')
     const adCtx = ad.getContext('2d', { alpha: false })
     if (!wallCtx || !adCtx) return
-    const renderer = new SceneRenderer()
+    const renderer = new SceneRenderer(imageCache)
     let scheduled = 0
     let last: Partial<StudioState> = {}
 
@@ -160,10 +161,11 @@ export function CleanView() {
     const { width: W, height: H } = base.campaign.canvas
     const ctx = ad.getContext('2d', { alpha: false })
     if (!ctx) return
-    const renderer = new SceneRenderer()
+    const renderer = new SceneRenderer(imageCache)
     let raf = 0
     let lastFrame = -1
     let lastFonts = false
+    let lastAssets = -1
     const fit = () => {
       const dpr = window.devicePixelRatio || 1
       const scale = Math.min(el.clientWidth / W, el.clientHeight / H)
@@ -176,10 +178,11 @@ export function CleanView() {
     const loop = () => {
       raf = requestAnimationFrame(loop)
       const s = store.get()
-      if (s.frame === lastFrame && s.fontsReady === lastFonts) return
+      if (s.frame === lastFrame && s.fontsReady === lastFonts && s.assetsVersion === lastAssets) return
       lastFrame = s.frame
       lastFonts = s.fontsReady
-      // Production view: the saved revision without inspection overrides or experiments.
+      lastAssets = s.assetsVersion
+      // Clean view: the current draft (or saved reference) without inspection overrides or marker experiments.
       renderer.render(ctx, evaluateScene(base, s.frame), ad.width)
       ad.dataset.frame = String(s.frame)
     }

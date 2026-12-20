@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
-import { checkHealth, loadReference } from './api.ts'
+import { checkHealth, openInitial, redo, saveProject, undo } from './api.ts'
+import { ProjectsDialog } from './components/ProjectsDialog.tsx'
 import { Inspector } from './components/Inspector.tsx'
 import { LayersPanel } from './components/LayersPanel.tsx'
 import { CleanView, Stage } from './components/Stage.tsx'
-import { StageBar, Toolbar } from './components/Toolbar.tsx'
+import { SaveBanner, StageBar, Toolbar } from './components/Toolbar.tsx'
 import { Transport } from './components/Transport.tsx'
 import { playback } from './playback.ts'
 import { store, useStudio } from './store.ts'
@@ -26,9 +27,20 @@ export function App() {
 
   useEffect(() => {
     void checkHealth()
-    void loadReference()
+    void openInitial()
     const id = setInterval(() => void checkHealth(), HEALTH_INTERVAL_MS)
-    return () => clearInterval(id)
+    // Warn before leaving with unsaved work.
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (store.get().dirty) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('beforeunload', beforeUnload)
+    }
   }, [])
 
   useEffect(() => {
@@ -49,8 +61,22 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.defaultPrevented || e.altKey) return
       const s = store.get()
+      if (e.ctrlKey || e.metaKey) {
+        const key = e.key.toLowerCase()
+        if (key === 's') {
+          e.preventDefault()
+          void saveProject()
+        } else if (!isTextInput(e.target) && s.dialog === 'none' && (key === 'z' || key === 'y')) {
+          // Text fields keep their native undo; elsewhere these step through project history.
+          e.preventDefault()
+          if (key === 'y' || e.shiftKey) redo()
+          else undo()
+        }
+        return
+      }
+      if (s.dialog !== 'none') return
       if (e.key === 'Escape') {
         if (s.view === 'clean') {
           store.set({ view: 'studio' })
@@ -92,6 +118,7 @@ export function App() {
         <>
           <LayersPanel />
           <main className="center" aria-label="Preview">
+            <SaveBanner />
             <StageBar />
             <Stage />
           </main>
@@ -115,7 +142,7 @@ export function App() {
                 className="button"
                 onClick={() => {
                   void checkHealth()
-                  void loadReference()
+                  void openInitial()
                 }}
               >
                 Retry
@@ -124,6 +151,7 @@ export function App() {
           )}
         </main>
       )}
+      <ProjectsDialog />
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>

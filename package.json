@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.core.json",
     "test": "bun test tests/unit tests/integration",
     "test:e2e": "bun scripts/e2e.ts",
-    "check": "bun scripts/check.ts"
+    "check": "bun scripts/check.ts",
+    "validate-ad": "bun scripts/validate-ad.ts",
+    "create-ad": "bun scripts/create-ad.ts"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "5.3.1",

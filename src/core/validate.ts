@@ -184,7 +184,6 @@ export function loadProject(docs: SourceDocuments): LoadResult {
       const problem = relativePathProblem(result.data.path)
       if (problem) return c.error('campaign.json', assetLabel, 'path', describePathProblem(problem))
       parsed = result.data
-      c.warn('campaign.json', assetLabel, 'path', 'is a file asset; file assets are listed but not drawn until local import (T04)')
     } else {
       c.error('campaign.json', assetLabel, '', 'must declare either a built-in generator or a project-local path')
       return

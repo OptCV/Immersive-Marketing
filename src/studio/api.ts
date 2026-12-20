@@ -1,46 +1,263 @@
-// Local service client. Same-origin only; no other network access.
-import { formatIssue, loadProject, withMarkers, type ValidatedProject } from '../core/validate.ts'
-import { store } from './store.ts'
+// Local service client and project session. Same-origin only. Every document
+// that crosses the boundary is validated again here with the shared loader.
+import { documentsEqual } from '../core/edits.ts'
+import { formatIssue, loadProject, withMarkers, type SourceDocuments, type ValidatedProject } from '../core/validate.ts'
+import { imageCache } from './images.ts'
+import { store, EMPTY_INSPECTION } from './store.ts'
+
+const WRITE_HEADERS = { 'x-immersive-client': 'studio' }
+export const MAX_HISTORY = 100
+
+export type ProjectSummary = { id: string; title: string; revision: number; kind: string; template?: { id: string; version: number }; canvas: { width: number; height: number }; updatedAt: string }
+export type ProjectList = { references: { id: string; title: string; readOnly: true }[]; projects: ProjectSummary[] }
+export type BriefEntry = { name: string; brief: Record<string, unknown> | null; valid: boolean; issues?: string[] }
+
+type ApiError = Error & { status?: number; issues?: string[]; currentRevision?: number }
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, { cache: 'no-store', ...init, headers: { ...(init.method && init.method !== 'GET' ? WRITE_HEADERS : {}), ...(init.headers ?? {}) } })
+  } catch {
+    throw Object.assign(new Error('The local service is not reachable. Start it with "bun run dev" or "bun run demo".'), { status: 0 })
+  }
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (!res.ok) {
+    throw Object.assign(new Error(String(body.error ?? `HTTP ${res.status}`)), {
+      status: res.status,
+      issues: (body.issues as string[] | undefined) ?? [],
+      currentRevision: body.currentRevision as number | undefined,
+    }) as ApiError
+  }
+  return body as T
+}
+
+const jsonInit = (method: string, body: unknown): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 export async function checkHealth(): Promise<void> {
   try {
-    const res = await fetch('/api/health', { cache: 'no-store' })
-    if (!res.ok) throw new Error(`The service answered HTTP ${res.status}`)
-    const body = (await res.json()) as { version: string; mode: string; outputMode: string; missingOptional: { name: string; neededBy: string }[] }
+    const body = await call<{ version: string; mode: string; outputMode: string; missingOptional: { name: string; neededBy: string }[] }>('/api/health')
     store.set({ health: { status: 'ok', version: body.version, mode: body.mode, outputMode: body.outputMode, missingOptional: body.missingOptional, checkedAt: Date.now() } })
   } catch (error) {
-    const message = error instanceof TypeError ? 'The local service is not reachable. Start it with "bun run dev" or "bun run demo".' : (error as Error).message
-    store.set({ health: { status: 'error', message, checkedAt: Date.now() } })
+    store.set({ health: { status: 'error', message: (error as Error).message, checkedAt: Date.now() } })
   }
+}
+
+function setUrl(source: { kind: 'reference' | 'project'; id: string }) {
+  const url = new URL(location.href)
+  if (source.kind === 'project') url.searchParams.set('project', source.id)
+  else url.searchParams.delete('project')
+  history.replaceState(null, '', url)
+}
+
+/** Install validated documents as the open session. */
+function openSession(source: { kind: 'reference' | 'project'; id: string }, documents: SourceDocuments, revision: number, warnings: string[]): boolean {
+  const result = loadProject(documents)
+  if (!result.ok) {
+    store.set({ load: { status: 'error', errors: result.errors.map(formatIssue), warnings } })
+    return false
+  }
+  imageCache.reset(source.kind === 'project' ? source.id : null)
+  store.set({
+    source,
+    readOnly: source.kind === 'reference',
+    saved: { documents, revision },
+    draft: documents,
+    dirty: false,
+    undoStack: [],
+    redoStack: [],
+    save: { status: 'idle' },
+    editError: null,
+    base: result.project,
+    project: result.project,
+    markerOverrides: {},
+    markerError: null,
+    inspection: EMPTY_INSPECTION,
+    selection: { kind: 'project' },
+    assetErrors: {},
+    load: { status: 'ready', errors: [], warnings: [...result.warnings.map(formatIssue), ...warnings] },
+  })
+  setUrl(source)
+  return true
+}
+
+/** Ask before discarding unsaved work. */
+export function confirmDiscard(): boolean {
+  return !store.get().dirty || window.confirm('You have unsaved changes. Discard them?')
 }
 
 export async function loadReference(): Promise<void> {
   store.set({ load: { status: 'loading', errors: [], warnings: [] } })
   try {
-    const res = await fetch('/api/reference/aurel', { cache: 'no-store' })
-    const body = (await res.json()) as { documents?: { campaign: unknown; scene: unknown; cues: unknown }; error?: string; issues?: string[] }
-    if (!res.ok || !body.documents) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { issues: body.issues ?? [] })
-    // Validate again in the browser: data from any boundary is untrusted.
-    const result = loadProject(body.documents)
-    if (!result.ok) {
-      store.set({ load: { status: 'error', errors: result.errors.map(formatIssue), warnings: result.warnings.map(formatIssue) } })
-      return
-    }
-    store.set({
-      base: result.project,
-      project: result.project,
-      markerOverrides: {},
-      markerError: null,
-      load: { status: 'ready', errors: [], warnings: result.warnings.map(formatIssue) },
-    })
+    const body = await call<{ documents: SourceDocuments; warnings: string[] }>('/api/reference/aurel')
+    openSession({ kind: 'reference', id: 'aurel' }, body.documents, Number((body.documents.campaign as { revision?: number }).revision ?? 1), body.warnings ?? [])
   } catch (error) {
-    const issues = (error as { issues?: string[] }).issues ?? []
-    const message = error instanceof TypeError ? 'Could not reach the local service to open the reference campaign.' : (error as Error).message
-    store.set({ load: { status: 'error', errors: [message, ...issues], warnings: [] } })
+    const e = error as ApiError
+    store.set({ load: { status: 'error', errors: [e.status === 0 ? 'Could not reach the local service to open the reference campaign.' : e.message, ...(e.issues ?? [])], warnings: [] } })
   }
 }
 
-/** Try a temporary marker value. Invalid timing is refused and the previous preview kept. */
+export async function openProject(id: string): Promise<boolean> {
+  store.set({ load: { status: 'loading', errors: [], warnings: [] } })
+  try {
+    const body = await call<{ id: string; revision: number; documents: SourceDocuments; warnings: string[] }>(`/api/projects/${encodeURIComponent(id)}`)
+    return openSession({ kind: 'project', id: body.id }, body.documents, body.revision, body.warnings)
+  } catch (error) {
+    const e = error as ApiError
+    store.set({ load: { status: 'error', errors: [e.status === 404 ? `Project ${id} was not found in the workspace.` : e.message, ...(e.issues ?? [])], warnings: [] } })
+    return false
+  }
+}
+
+/** Reopen whatever the URL names (?project=id), else the reference demo. */
+export async function openInitial(): Promise<void> {
+  const id = new URLSearchParams(location.search).get('project')
+  if (id) await openProject(id)
+  else await loadReference()
+}
+
+export async function listProjects(): Promise<ProjectList> {
+  return call<ProjectList>('/api/projects')
+}
+
+export async function listBriefs(): Promise<{ briefs: BriefEntry[]; templates: { id: string; version: number; title: string }[] }> {
+  return call('/api/briefs')
+}
+
+export async function createFromReference(referenceId: string): Promise<string> {
+  const body = await call<{ id: string }>('/api/projects', jsonInit('POST', { fromReference: referenceId }))
+  return body.id
+}
+
+export async function createFromBrief(brief: unknown): Promise<string> {
+  const body = await call<{ id: string }>('/api/projects', jsonInit('POST', { brief }))
+  return body.id
+}
+
+export async function duplicateProject(id: string): Promise<string> {
+  const body = await call<{ id: string }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, jsonInit('POST', {}))
+  return body.id
+}
+
+// ---------------------------------------------------------------- editing
+
+/** Apply a pure edit to the draft. Invalid results are refused and the draft is unchanged. */
+export function applyEdit(edit: (docs: SourceDocuments) => SourceDocuments, label: string): boolean {
+  const s = store.get()
+  if (s.readOnly || !s.draft || !s.saved) return false
+  let next: SourceDocuments
+  try {
+    next = edit(s.draft)
+  } catch (error) {
+    store.set({ editError: `${label}: ${(error as Error).message}` })
+    return false
+  }
+  if (next === s.draft) return true
+  const result = loadProject(next)
+  if (!result.ok) {
+    const message = `${label} was not applied: ${formatIssue(result.errors[0]!)}`
+    store.set({ editError: message, announcement: message })
+    return false
+  }
+  store.set({
+    draft: next,
+    base: result.project,
+    project: result.project,
+    undoStack: [...s.undoStack, s.draft].slice(-MAX_HISTORY),
+    redoStack: [],
+    dirty: !documentsEqual(next, s.saved.documents),
+    editError: null,
+    save: s.save.status === 'conflict' ? s.save : { status: 'idle' },
+    announcement: label,
+  })
+  return true
+}
+
+function restore(docs: SourceDocuments, undoStack: SourceDocuments[], redoStack: SourceDocuments[], label: string) {
+  const s = store.get()
+  const result = loadProject(docs)
+  if (!result.ok || !s.saved) return
+  store.set({ draft: docs, base: result.project, project: result.project, undoStack, redoStack, dirty: !documentsEqual(docs, s.saved.documents), editError: null, announcement: label })
+}
+
+export function undo(): void {
+  const s = store.get()
+  const previous = s.undoStack.at(-1)
+  if (!previous || !s.draft) return
+  restore(previous, s.undoStack.slice(0, -1), [...s.redoStack, s.draft], 'Undone')
+}
+
+export function redo(): void {
+  const s = store.get()
+  const next = s.redoStack.at(-1)
+  if (!next || !s.draft) return
+  restore(next, [...s.undoStack, s.draft], s.redoStack.slice(0, -1), 'Redone')
+}
+
+export async function saveProject(): Promise<boolean> {
+  const s = store.get()
+  if (s.readOnly || !s.source || s.source.kind !== 'project' || !s.draft || !s.saved || s.save.status === 'saving') return false
+  store.set({ save: { status: 'saving' } })
+  try {
+    const body = await call<{ revision: number; documents: SourceDocuments }>(`/api/projects/${encodeURIComponent(s.source.id)}`, jsonInit('PUT', { expectedRevision: s.saved.revision, documents: s.draft }))
+    const current = store.get()
+    // Edits made while the request was in flight stay as unsaved changes.
+    const editedMeanwhile = current.draft !== s.draft
+    const result = loadProject(editedMeanwhile ? current.draft! : body.documents)
+    store.set({
+      saved: { documents: body.documents, revision: body.revision },
+      ...(editedMeanwhile ? {} : { draft: body.documents }),
+      ...(result.ok ? { base: result.project, project: result.project } : {}),
+      dirty: editedMeanwhile,
+      save: { status: 'saved', at: Date.now() },
+      announcement: `Saved revision ${body.revision}`,
+    })
+    return true
+  } catch (error) {
+    const e = error as ApiError
+    if (e.status === 409) store.set({ save: { status: 'conflict', currentRevision: e.currentRevision ?? 0 }, announcement: 'Not saved: this project changed elsewhere' })
+    else store.set({ save: { status: 'error', message: e.message, issues: e.issues ?? [] }, announcement: `Not saved: ${e.message}` })
+    return false
+  }
+}
+
+/** After a conflict: keep this tab's work by saving it as a new project. */
+export async function saveAsCopy(): Promise<void> {
+  const s = store.get()
+  if (!s.draft || !s.source || s.source.kind !== 'project') return
+  try {
+    const title = `${String((s.draft.campaign as { title?: string }).title ?? 'Campaign')} (my version)`
+    const body = await call<{ id: string }>('/api/projects', jsonInit('POST', { documents: s.draft, title, assetsFrom: s.source.id }))
+    store.set({ dirty: false })
+    await openProject(body.id)
+  } catch (error) {
+    const e = error as ApiError
+    store.set({ save: { status: 'error', message: e.message, issues: e.issues ?? [] } })
+  }
+}
+
+export type UploadResult = { asset: Record<string, unknown>; info: { hasAlpha: boolean; width: number; height: number; mediaType: string } }
+
+/** Upload a local image after decoding it in the browser. The project is unchanged until the caller applies an edit. */
+export async function uploadImage(file: File, credit: string): Promise<UploadResult> {
+  const s = store.get()
+  if (!s.source || s.source.kind !== 'project') throw new Error('Duplicate the reference before importing artwork.')
+  try {
+    const bitmap = await createImageBitmap(file)
+    bitmap.close()
+  } catch {
+    throw new Error(`${file.name} could not be decoded as an image.`)
+  }
+  return call<UploadResult>(`/api/projects/${encodeURIComponent(s.source.id)}/assets`, {
+    method: 'POST',
+    headers: { 'content-type': file.type || 'application/octet-stream', 'x-asset-credit': encodeURIComponent(credit), 'x-file-name': encodeURIComponent(file.name) },
+    body: file,
+  })
+}
+
+// ---------------------------------------------------------------- reference experiments
+
+/** Try a temporary marker value on the read-only reference. Invalid timing is refused. */
 export function setMarkerExperiment(name: string, frame: number): boolean {
   const { base, markerOverrides } = store.get()
   if (!base) return false
