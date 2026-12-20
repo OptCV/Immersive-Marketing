@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   confirmDiscard,
   createFromBrief,
+  createInteractiveCampaign,
   createFromReference,
   duplicateProject,
   listBriefs,
@@ -176,6 +177,7 @@ export function ProjectsDialog() {
             </ul>
           </section>
 
+          <NewInteractive onDone={async (id) => { if (!confirmDiscard()) return; store.set({ dirty: false }); if (await openProject(id)) close() }} />
           <ImportVideo onDone={async (id) => { if (!confirmDiscard()) return; store.set({ dirty: false }); if (await openProject(id)) close() }} />
 
           <section aria-labelledby="new-head">
@@ -268,6 +270,84 @@ export function ProjectsDialog() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** T15: an interactive AUREL with real 3D products, built through the local importer. */
+function NewInteractive({ onDone }: { onDone: (projectId: string) => Promise<void> }) {
+  const [binding, setBinding] = useState<File | null>(null)
+  const [models, setModels] = useState<File[]>([])
+  const [title, setTitle] = useState('AUREL · Interactive')
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
+  return (
+    <section aria-labelledby="interactive-head">
+      <h3 id="interactive-head">New interactive campaign (3D products)</h3>
+      <p className="muted small">
+        Starts from AUREL · Golden Hour and puts real 3D products in the subject slot, one per variant, with viewer behavior from an interaction binding (for example <span className="mono">interaction.json</span>).
+        Each GLB is checked and copied into the project; the original files are not needed afterwards. Saved as source version 2.0.0.
+      </p>
+      <form
+        className="brief-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!binding) return setError('Choose the interaction binding (JSON).')
+          if (!models.length) return setError('Choose the product models (GLB).')
+          setError(null)
+          setWarnings([])
+          setBusy(true)
+          void (async () => {
+            try {
+              if (binding.size > 512 * 1024) throw new Error('The binding file is larger than 512 KB.')
+              const raw = JSON.parse(await binding.text())
+              const made = await createInteractiveCampaign({ binding: raw, models, title }, setProgress)
+              setWarnings(made.warnings)
+              setProgress('Opening')
+              await onDone(made.id)
+            } catch (err) {
+              setError((err as Error).message)
+              setProgress('')
+            } finally {
+              setBusy(false)
+            }
+          })()
+        }}
+      >
+        <label className="wide">
+          Interaction binding <input type="file" accept="application/json,.json" aria-label="Interaction binding" onChange={(e) => setBinding(e.target.files?.[0] ?? null)} disabled={busy} />
+        </label>
+        <label className="wide">
+          Product models <input type="file" accept="model/gltf-binary,.glb" multiple aria-label="Product models (GLB)" onChange={(e) => setModels([...(e.target.files ?? [])])} disabled={busy} />
+        </label>
+        <label>
+          Title <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} aria-label="Interactive campaign title" />
+        </label>
+        <div className="wide form-actions">
+          <button type="submit" className="button" disabled={busy}>
+            Create interactive campaign
+          </button>
+        </div>
+      </form>
+      {progress && (
+        <p className="job job-running" role="status" aria-live="polite">
+          {progress}…
+        </p>
+      )}
+      {warnings.length > 0 && (
+        <ul className="issues warnings">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }
 

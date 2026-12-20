@@ -38,6 +38,36 @@ Use [STATUS.md](../STATUS.md) as the only progress register. These are delivery 
 
 Requires the M5 software, a known installation, a person able to observe it and explicit authorization for the trial. Run the physical checklist in [TESTING.md](TESTING.md). Keep F01 deferred until those conditions are met. Treat the result as installation-specific.
 
+## Post-M5 extension (merged 2026-12-20 from `PostM5/`)
+
+The post-M5 kit in `PostM5/` (prompts, guides, two GLB fixtures, a replay trace and an independent checker) extends this roadmap. It is reference input, not application code: the app never imports it, and no campaign may depend on its paths. Product generations map onto milestones as follows: G1 synchronized signage = M1–M5 (+F01); G2 real-time creative work = M6 then M7; G3 responsive installation = M8 then F02; G4 spatial display = optional M9. **The MVP deferral of real-time 3D ends with M6.** Live packages are M7, physical cameras M8, spatial research M9. The kit's task IDs (T12–T22, F02) were free in this project and are used unchanged.
+
+## M6 · Interactive 3D campaign authoring
+
+**T12 · Reconcile and preserve the M5 baseline.** Requires M5. Inventory the project, the v1 reader and the capture path; run the existing checks; keep a known-good v1 package and source copy as a compatibility fixture; list what T11 already provides; merge these directions into the existing instructions. Preserve F01's state.
+
+**T13 · Standard input and behavior on the 2D scene.** Requires T12. A pure, deterministic behavior reducer and an input adapter with explicit mouse, wheel, keyboard and on-screen controls, an event panel and repeatable replay, scoped to a focused source preview ([interaction guide](../PostM5/guides/INTERACTION.md)). Presence, x/y, relative proximity, count, left/right swipe, raise and hard reset. One accepted event changes the product once. Prove it on the existing 2D artwork with time frozen, and against the 18 reference records (test side only).
+
+**T14 · GLB as a subject representation.** Requires T13. An imported model asset and a typed subject representation under the existing six roles; validated, bounded, locally resolved GLB import that preserves the original; an explicit source version; a bounded transparent Three.js pass inside the existing drawing order, shared by preview and capture; a small inspector; shadow and glint bound to the current silhouette; a still fallback and a clear warning when 3D is unavailable ([3D guide](../PostM5/guides/ASSETS_3D.md)).
+
+**T15 · Deliver and validate a reusable campaign.** Requires T14. An interactive AUREL variant using the two supplied GLBs through the real importer, Gold and Blue variants, a simulation toggle, an explicitly saved default variant, export of an ordinary v1 package containing the 3D motion, replay against real 3D, failure and no-WebGL smoke tests, measured performance and proof. Stop before M7.
+
+## M7 · Live edition (not started; prompt in `PostM5/guides/NEXT_PROMPTS.md`)
+
+**T16 · Live package contract** beside an unchanged, independently valid v1 fallback. **T17 · Live player and recovery** with the same evaluator, 3D adapter and reducer as Studio. **T18 · Physical lighting and timing**: per-variant base track plus bounded viewer accent through the existing safe device path. See [playback and vision](../PostM5/guides/PLAYBACK_VISION.md).
+
+## M8 · One camera (not started)
+
+**T19 · Local pose provider** with explicit operator start/stop, local models and no stored media. **T20 · Gestures and multi-viewer behavior** in the same reducer.
+
+## F02 · Supervised responsive-installation pilot
+
+Requires M7, M8, authorized equipment and consenting participants. Kept separate from F01.
+
+## M9 · Optional spatial study
+
+**T21 · Off-axis single-viewpoint prototype.** **T22 · Sensor decision note** (adding cameras only for a measured problem).
+
 ## Future work outside this build
 
-When requested, explore a vetted live-scene package with video fallback, one-camera presence detection with local processing, then optional real-time 3D. Separate commercial work may add remote campaign distribution, R2 storage, multi-location scheduling or client access. Record new requirements before adding scope. No dependency on these features belongs in the local player.
+The live package, camera and spatial work above replace the earlier open-ended list. Separate commercial work may add remote campaign distribution, R2 storage, multi-location scheduling or client access. Record new requirements before adding scope. No dependency on these features belongs in the local player.

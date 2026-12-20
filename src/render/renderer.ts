@@ -1,7 +1,7 @@
 // The one Canvas 2D renderer, shared by Studio preview and (later) frame capture.
 // Input: an EvaluatedScene. Output: pixels of the clean advertisement only —
 // environmental lighting is never painted here.
-import type { EvaluatedScene, ImageRef, SubjectGeometry } from '../core/evaluate.ts'
+import type { EvaluatedScene, ImageRef, ModelRef, SubjectGeometry } from '../core/evaluate.ts'
 import { bottleKey, renderBottleSprites, type BottleSprites } from './bottle.ts'
 import { drawDust } from './dust.ts'
 import { drawGlint, drawShadow, drawTrail } from './effects.ts'
@@ -9,7 +9,29 @@ import { renderStageSprite, stageKey } from './stage.ts'
 import { SpriteCache, context2d, createSurface, type Ctx2D, type Surface } from './surface.ts'
 import { drawText, type TextReport } from './text.ts'
 
-export type RenderReport = { text: TextReport[]; ms: number; missingImages: string[] }
+export type RenderReport = {
+  text: TextReport[]
+  ms: number
+  missingImages: string[]
+  /** 3D subjects still loading (capture waits; preview redraws when ready). */
+  missingModels: string[]
+  /** 3D subjects drawn from their still fallback (or a placeholder) because 3D is unavailable. Never an approved motion render. */
+  modelFallbacks: { elementId: string; reason: string; still: boolean }[]
+}
+
+export type ModelImage = CanvasImageSource & { width: number; height: number }
+
+/**
+ * Renders 3D subjects (D38). Implemented outside this module (src/render3d,
+ * Three.js), so the shared Canvas renderer stays free of WebGL. `get` returns
+ * a transparent image exactly pixelW × pixelH, framed to the model's fixed
+ * envelope with the base at the bottom centre, for the pose in `model`.
+ */
+export type ModelSource = {
+  get(model: ModelRef, pixelW: number, pixelH: number): { state: 'ready'; image: ModelImage } | { state: 'loading' } | { state: 'unavailable'; reason: string }
+}
+
+const NO_MODELS: ModelSource = { get: () => ({ state: 'unavailable', reason: '3D rendering is not available in this view' }) }
 
 /** Supplies decoded project-local images by relative path. Loading and I/O stay outside the renderer. */
 export type ImageSource = {
@@ -23,7 +45,10 @@ export class SceneRenderer {
   private sprites = new SpriteCache(24)
   private bottles = new Map<string, BottleSprites>()
 
-  constructor(private images: ImageSource = NO_IMAGES) {}
+  constructor(
+    private images: ImageSource = NO_IMAGES,
+    private models: ModelSource = NO_MODELS,
+  ) {}
 
   /** Render `scene` into a context whose backing store is `pixelWidth` wide. */
   render(ctx: Ctx2D, scene: EvaluatedScene, pixelWidth: number): RenderReport {
@@ -44,6 +69,8 @@ export class SceneRenderer {
 
     const text: TextReport[] = []
     const missingImages: string[] = []
+    const missingModels: string[] = []
+    const modelFallbacks: RenderReport['modelFallbacks'] = []
     for (const op of scene.ops) {
       if (op.opacity <= 0) continue
       switch (op.type) {
@@ -71,6 +98,27 @@ export class SceneRenderer {
           this.withSubjectTransform(ctx, op.subject.anchor, op.subject.rotation, () => {
             ctx.globalAlpha = op.opacity
             this.drawSprite(ctx, b.sprite, b.pad, op.subject.rect, scale)
+          })
+          break
+        }
+        case 'model3d': {
+          const model = op.subject.model!
+          const r = this.modelImage(model, op.subject, scale)
+          this.withSubjectTransform(ctx, op.subject.anchor, op.subject.rotation, () => {
+            ctx.globalAlpha = op.opacity
+            if (r.state === 'ready') {
+              ctx.drawImage(r.image, op.subject.rect.x, op.subject.rect.y, op.subject.rect.w, op.subject.rect.h)
+              return
+            }
+            if (r.state === 'loading') {
+              missingModels.push(model.path)
+              return
+            }
+            const still = model.fallback && this.images.get(model.fallback)
+            if (model.fallback && !still) missingImages.push(model.fallback.path)
+            if (still) ctx.drawImage(still, op.subject.rect.x, op.subject.rect.y, op.subject.rect.w, op.subject.rect.h)
+            else if (!model.fallback) drawModelPlaceholder(ctx, op.subject)
+            modelFallbacks.push({ elementId: op.elementId, reason: r.reason, still: !!still })
           })
           break
         }
@@ -117,7 +165,7 @@ export class SceneRenderer {
     }
     ctx.restore()
     const t1 = typeof performance !== 'undefined' ? performance.now() : 0
-    return { text, ms: t1 - t0, missingImages }
+    return { text, ms: t1 - t0, missingImages, missingModels, modelFallbacks }
   }
 
   private bottle(subject: Parameters<typeof bottleKey>[0], scale: number): BottleSprites {
@@ -131,18 +179,33 @@ export class SceneRenderer {
     return hit
   }
 
-  /** Alpha mask of the subject: the built-in silhouette or the imported image's own alpha. */
+  /** The 3D render at the pixel size of the subject's rect. */
+  private modelImage(model: ModelRef, subject: SubjectGeometry, scale: number) {
+    return this.models.get(model, Math.max(1, Math.round(subject.rect.w * scale)), Math.max(1, Math.round(subject.rect.h * scale)))
+  }
+
+  /** Alpha mask of the subject: the built-in silhouette, the imported image's own alpha, or the 3D render's alpha at the current pose. */
   private maskFor(subject: SubjectGeometry, scale: number): { mask: Surface; pad: number } | undefined {
-    if (subject.shape !== 'image') return this.bottle(subject, scale)
-    const ref = subject.image
-    const img = ref && this.images.get(ref)
-    if (!ref || !img) return undefined
+    if (subject.shape !== 'image' && subject.shape !== 'model') return this.bottle(subject, scale)
+    let img: ModelImage | undefined
+    let id: string
+    if (subject.shape === 'model' && subject.model) {
+      const r = this.modelImage(subject.model, subject, scale)
+      // Without 3D, the still fallback's alpha is the (neutral-pose) mask.
+      img = r.state === 'ready' ? r.image : subject.model.fallback ? this.images.get(subject.model.fallback) : undefined
+      id = r.state === 'ready' ? `model|${subject.model.path}|${subject.model.yawDeg.toFixed(3)}|${subject.model.tint}` : `still|${subject.model.fallback?.path}`
+    } else {
+      const ref = subject.image
+      img = ref ? this.images.get(ref) : undefined
+      id = ref?.path ?? ''
+    }
+    if (!img) return undefined
     const pad = 2
-    const key = ['mask', ref.path, scale.toFixed(4), subject.rect.w.toFixed(2), subject.rect.h.toFixed(2)].join('|')
+    const key = ['mask', id, scale.toFixed(4), subject.rect.w.toFixed(2), subject.rect.h.toFixed(2)].join('|')
     const mask = this.sprites.get(key, () => {
       const surface = createSurface(subject.rect.w * scale + pad * 2, subject.rect.h * scale + pad * 2)
       const m = context2d(surface)
-      m.drawImage(img, pad, pad, subject.rect.w * scale, subject.rect.h * scale)
+      m.drawImage(img!, pad, pad, subject.rect.w * scale, subject.rect.h * scale)
       m.globalCompositeOperation = 'source-in'
       m.fillStyle = '#fff'
       m.fillRect(0, 0, surface.width, surface.height)
@@ -170,4 +233,20 @@ export class SceneRenderer {
     this.sprites.clear()
     this.bottles.clear()
   }
+}
+
+/** A clearly labelled outline when a 3D subject has neither WebGL nor a still fallback. */
+function drawModelPlaceholder(ctx: Ctx2D, subject: SubjectGeometry): void {
+  const { x, y, w, h } = subject.rect
+  ctx.save()
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+  ctx.lineWidth = Math.max(2, w * 0.006)
+  ctx.setLineDash([w * 0.04, w * 0.03])
+  ctx.strokeRect(x, y, w, h)
+  ctx.setLineDash([])
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'
+  ctx.font = `600 ${Math.round(w * 0.07)}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.fillText('3D unavailable', x + w / 2, y + h / 2)
+  ctx.restore()
 }

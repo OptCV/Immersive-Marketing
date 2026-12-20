@@ -1,0 +1,44 @@
+[
+  {
+    "path": "models/aurel-blue.glb",
+    "sha256": "d4b302f086d3c8a3e642718bfa202984e9f50bbc91fa3d9dcc8c9a5a0a3b7a12",
+    "bytes": 511488,
+    "triangles": 13118,
+    "primitives": 6,
+    "materials": 6,
+    "vertices": 17783,
+    "boundsMm": {
+      "min": [
+        -41.0,
+        0.0,
+        -29.0
+      ],
+      "max": [
+        41.0,
+        109.61,
+        29.95
+      ]
+    }
+  },
+  {
+    "path": "models/aurel-gold.glb",
+    "sha256": "e56a92e35cad8f52ede9455f14ae81743b0fcb67e2d67612e3374ec30f5691a9",
+    "bytes": 469060,
+    "triangles": 10928,
+    "primitives": 6,
+    "materials": 6,
+    "vertices": 16568,
+    "boundsMm": {
+      "min": [
+        -35.21,
+        0.0,
+        -19.617
+      ],
+      "max": [
+        35.21,
+        115.61,
+        20.45
+      ]
+    }
+  }
+]

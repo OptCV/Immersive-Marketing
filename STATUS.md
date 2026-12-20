@@ -4,22 +4,17 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 
 ## Resume here
 
-- **Stage** · **Software complete (M1–M5); field pilot F01 deferred.** M1 (T01–T03), M2 (T04–T05), M3 (T06–T07), M4 (T08–T09) and M5 (T10–T11) are complete and verified (M5 on 2026-12-20). The only remaining roadmap item is F01, which needs a configured installation and separate authorization. Readiness: [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md).
-- **Active task** · None.
-- **Next action** · F01, only with authorization and on site: follow [TESTING.md › Field pilot F01](docs/TESTING.md) and [docs/CALIBRATION.md](docs/CALIBRATION.md). The first field question is whether WLED accepts DDP data type `0x0B` (D32). Before that, the user may commit the M5 work (uncommitted; see Repository). Without authorization, no software task remains. Do not invent a new phase.
-- **Current evidence** · Final `bun run check` passed with the finished code, in the repository and again in a clean copy:
-  - two strict type checks;
-  - 157 headless, media, player and transport tests across 15 files;
-  - production build;
-  - 129 browser checks: M1 50, M2 31, M5 10, M3 13, M4 24 (with T10 loopback), plus a service restart.
+- **Stage** · **M6 complete (T12–T15 verified, 2026-12-20). Next: M7 (T16–T18, live edition), not started.** M1–M5 remain verified. Post-M5 directions from `PostM5/` are merged into the [roadmap](docs/ROADMAP.md), [acceptance checks](docs/TESTING.md) and `AGENTS.md`. The kit's IDs T12–T22 and F02 were free and are used unchanged.
+- **Active task** · None. The kit says "Do not start M7 yet": M7 starts only when the user asks.
+- **Next action** · When asked to start M7, begin with T16: a versioned live-package envelope beside an unchanged v1 fallback. Use `PostM5/guides/NEXT_PROMPTS.md` (M7) and `PLAYBACK_VISION.md`. First read `src/build/pipeline.ts` (`exportDocuments`), `src/core/variants.ts`, `src/render3d/three-models.ts` and `src/server/player-store.ts`.
+- **Current evidence** · Two consecutive `bun run check` runs passed with the final code: two strict type checks; 204 tests across 20 files (unit, integration, media, player, transport, models, compatibility); production build; 161 browser checks (M1 50, M2 31, M5 10, M3 13, M4 24, M6 32, plus restart). A clean copy of the Git-visible files (189, path with spaces), installed with `bun install --frozen-lockfile` (43 packages), also passed the full check.
 - **Last working launch** ·
-  - Studio: `bun run demo` → `http://127.0.0.1:4317/` (Viewer button above the display).
-  - Player: `bun run play-ad <package-folder> --simulate` → review `http://127.0.0.1:4320/player.html`, kiosk `…/player.html?kiosk=1` (operator exit Ctrl+Shift+X).
-  - DDP rehearsal: `bun run test:transport`.
-  - Environment: Windows 11, Bun 1.4.0, Edge 159, FFmpeg 9.1.
-- **Open blockers** · None for software. F01 is blocked on authorization and hardware.
-- **Output mode** · Simulation by default. Physical DDP output exists but is unarmed at every start, needs a `ddp` profile, a saved destination and explicit confirmation (D33). It has only ever sent to 127.0.0.1 receivers in tests. No destination is configured in this workspace.
-- **Repository** · Branch `milestone-4`. Commits: "Initial commit" (M1), "Milestone-2", "Milestone-4" (M3 + M4). All M5 work is uncommitted; nothing has been committed or pushed. `tests/e2e/run-m4.ts` is deleted (replaced by `tests/e2e/run.ts`). `workspace/`, `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
+  - Studio: `bun run demo` → `http://127.0.0.1:4317/`. **Simulate viewer** above the display; **Projects → New interactive campaign** with `PostM5/examples/interaction.json` + `PostM5/models/aurel-gold.glb` + `aurel-blue.glb`.
+  - Player: `bun run play-ad <package-folder> --simulate` → `http://127.0.0.1:4320/player.html`.
+  - Environment: Windows 11, Bun 1.4.0, Edge 159, FFmpeg 9.1, three.js 0.187.0.
+- **Open blockers** · None for software. F01 (and the future F02) needs authorization and hardware.
+- **Output mode** · Simulation by default. DDP output is unarmed at every start (D33). No camera or microphone code exists (boundary test).
+- **Repository** · Branch `milestone-5`. Commits: "Initial commit", "Milestone-2", "Milestone-4", "Milestone-5". All M6 work is uncommitted; nothing has been committed or pushed. `PostM5/` (the user's kit) is untracked and unmodified. New tracked fixture `tests/fixtures/v1-package-m5/` (48 KB, `-text` in `.gitattributes`). `workspace/`, `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
 
 ## Task register
 
@@ -32,44 +27,89 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 | T05 | Two campaign variants from one template | verified | `template.test.ts`; M2 walkthrough |
 | T06 | Rendered ad and flattened-video import | verified | `media.test.ts`; M3 walkthrough |
 | T07 | Lighting compiler, package and proofs | verified | `media.test.ts`, `m3.test.ts`; full reference export in three modes |
-| T08 | Offline browser player and media clock | verified | `tests/integration/player.test.ts`; M4 walkthrough T08 sections (`tests/e2e/m4.ts`, real `play-ad` process); evidence log 2026-12-20 |
-| T09 | Profiles, calibration and simulated transport | verified | `tests/unit/m4.test.ts`; `player.test.ts`; M4 walkthrough T09 section; `proofs/m4/02`, `03` reviewed |
-| T10 | Local WLED adapter and loopback tests | verified (loopback only) | `tests/integration/transport.test.ts` (`bun run test:transport`, 7 tests); M4 walkthrough T10 section; `proofs/m4/05-ddp-armed-loopback.png` reviewed; `docs/CALIBRATION.md`. Physical delivery and the data-type byte are F01 items. |
-| T11 | Simulated viewer and software release checks | verified | `tests/unit/viewer.test.ts` (6 tests); M5 walkthrough 10/10 (`tests/e2e/m5.ts`); `proofs/m5/01–03` reviewed; guides finished; clean-install check passed; `docs/RELEASE_READINESS.md` |
+| T08 | Offline browser player and media clock | verified | `tests/integration/player.test.ts`; M4 walkthrough T08 sections |
+| T09 | Profiles, calibration and simulated transport | verified | `tests/unit/m4.test.ts`; `player.test.ts`; M4 walkthrough T09 section |
+| T10 | Local WLED adapter and loopback tests | verified (loopback only) | `tests/integration/transport.test.ts`; M4 walkthrough T10 section; `docs/CALIBRATION.md`. Physical delivery is F01. |
+| T11 | Simulated viewer and software release checks | verified | `tests/unit/viewer.test.ts`; M5 walkthrough 10/10 (now driven through the M6 simulator panel); `docs/RELEASE_READINESS.md` |
+| T12 | Reconcile and preserve the M5 baseline | verified | Baseline `bun run check` before any edit: 157 tests, 129 browser checks, passed. The kit checker passes 18/18. M5 v1 package fixture `tests/fixtures/v1-package-m5` + `tests/integration/compat.test.ts`. Docs merged (ROADMAP, TESTING, AGENTS). |
+| T13 | Standard input and behavior on the 2D scene | verified | `tests/unit/interaction.test.ts` (13 tests; all 18 kit records equal `expected-replay.json`); M6 walkthrough T13 section (11 checks on the 2D reference at frame 120); `proofs/m6/01` |
+| T14 | GLB as a subject representation | verified | `tests/unit/models.test.ts` (17), `tests/integration/models.test.ts` (2), `tests/unit/interactive.test.ts` (12); M6 walkthrough 3D sections; `proofs/m6/02–05, 08, 09` reviewed |
+| T15 | Deliver and validate a reusable campaign | verified | M6 walkthrough: trace on real 3D, Blue default saved, Gold copy unchanged, v1 export played by the unchanged player, isolation; two separate full 3D captures byte-identical; `proofs/m6/06–07` |
+| T16–T18 | M7 live edition | not started | Starts only on request (kit gate). |
+| T19–T20 | M8 one camera | not started | Requires M7. |
 | F01 | On-site hardware and business-day pilot | deferred | Requires a configured installation and authorization |
+| F02 | Responsive-installation pilot | deferred | Requires M7, M8, authorized equipment and consenting participants |
+| T21–T22 | Optional M9 spatial study | not started | Only on request. |
 
 ## Last session
 
-- **Date, task and environment** · 2026-12-20. M5: T10 and T11.
-- **Reconciliation at start** · The working tree was clean after the user's "Milestone-4" commit. The baseline `bun run check` passed: 144 tests and 115 browser checks.
+- **Date, task and environment** · 2026-12-20. M6: T12–T15. Windows 11, Bun 1.4.0, Edge 159.0.4402.72 (headless for tests and capture), FFmpeg 9.1, three.js 0.187.0 (new, pinned).
+- **Reconciliation at start** ·
+  - The tree was clean after the user's "Milestone-5" commit, on branch `milestone-5`; only `PostM5/` was new.
+  - Baseline check passed (157 tests, 129 browser checks); the kit checker passed 18/18.
+  - T11 already had a centred-viewer identity, x/proximity sliders, backdrop and dust parallax, a masked glint and an exact reset. It had no mouse or keyboard input, no y, count or gestures, no replay, no variants and no 3D. T13–T15 added these and kept T11's v1 behavior byte-for-byte.
 - **What now works** ·
-  - **DDP adapter (T10).** `src/devices/ddp.ts` builds and parses packets (D32) and validates unicast IPv4 destinations. `DdpSink` is the only UDP socket in the codebase.
-  - **Arming.** `DeviceHub` mirrors the capped bytes to an armed physical sink through its own newest-frame-only sender. The player stores the destination in `output.json` and serves the output and arm routes. Output disarms with a blackout on disarm, owner close, takeover, 10 s without frames, and stop (D33).
-  - **Review page.** It has a "Physical output (DDP)" section with a confirmation checkbox and an ARMED/Unarmed status line.
-  - **`play-ad`.** `--ddp-host` and `--ddp-port` save the destination only. `bun run test:transport` runs the loopback suite.
-  - **Simulated viewer (T11).** Viewer, x and near controls sit above the Studio display, with Reset. The backdrop moves as a separate layer, dust moves with depth, the glint stays within the bottle, and near light is bounded. Product, shadow, plinth and text stay fixed. An absent viewer renders byte-identically, and the viewer is never saved, never shown in the clean screen and never exported (D34).
-  - **Browser tests.** Every browser walkthrough now runs in its own process with its own service (`tests/e2e/run.ts`, D35).
+  - **Behavior reducer (T13, D37).** `src/core/interaction.ts` is pure, with explicit times. It covers hysteresis, group-first rules, near → near gestures, shared and separate cooldowns, the shimmer, leave easing and hard reset. It rejects stale, duplicate and invalid input and bounds the event list. Traces are validated as data (`interaction-trace.ts`).
+  - **Simulator (T13).** **Simulate viewer** focuses the stage. Pointer, wheel and drag-swipe act over the screen; letter keys act only while the stage has focus, never in text fields, after focus loss or with modifiers, and repeats are ignored for discrete commands. The panel has buttons, a readout, an event list and trace replay (Step / Run all / Back to live). Transport keys are unchanged.
+  - **Source v2 (D36).** `model3d` subjects, model assets, yaw tracks and interaction variants. 1.x files using them are refused; "Save as interactive copy" converts on a copy.
+  - **GLB import (T14, D39).** The local service checks every GLB before it is stored: structure, ranges, URIs, extensions, budgets and features. It keeps the original and registers it by SHA-256 with measured bounds.
+  - **3D pass (T14, D38).** Three.js renders the product transparently in the subject slot, lazy-loaded, shared by preview and capture, with fixed envelope framing, base-centre pivot, a clamped yaw, and mask and shadow following the silhouette. The still fallback is used without WebGL (D40).
+  - **Interactive campaign (T15).** **Projects → New interactive campaign** imports both GLBs through the importer, renders the stills and builds Gold and Blue from the briefs plus the kit binding, saving revision 2. The Inspector shows model facts, replace, turn range, authored turn and reset, plus the variant list with **Make default**. Exports render the saved default only (`exportDocuments`) into an ordinary v1 package.
 - **Bugs found and fixed** ·
-  - Playwright `hasText: 'ARMED'` also matched "Unarmed"; it now uses an anchored pattern.
-  - With M1–M5 in one process, the M2 walkthrough timed out late in the run (same build-up as D31). Fixed with per-walkthrough processes.
-  - The Studio preview canvas is not bit-identical across canvas instances (GPU-backed). Exact comparisons now stay within one instance; across instances a visible-difference threshold is used (D35). Export capture is unaffected and still byte-identical.
-  - Letting the stage bar wrap resized the display when Viewer was switched on. The wrap rule was removed; the bar fits at 1366 px with narrow sliders and a short "Reset" label (accessible name "Reset viewer").
-- **Files changed (M5)** ·
-  - New: `src/devices/ddp.ts`, `scripts/test-transport.ts`, `tests/ddp-receiver.ts`, `tests/integration/transport.test.ts`, `tests/unit/viewer.test.ts`, `tests/e2e/{m5,run}.ts`, `docs/{CALIBRATION,RELEASE_READINESS}.md`.
-  - Deleted: `tests/e2e/run-m4.ts`.
-  - Updated: `src/core/{profile,evaluate}.ts`, `src/render/{stage,renderer}.ts`, `src/devices/hub.ts`, `src/server/{player-store,player-server}.ts`, `src/player/{main.ts,player.css}`, `src/studio/{player.html,store.ts,api.ts,styles.css}`, `src/studio/components/{Stage,Toolbar}.tsx`, `scripts/{e2e,play-ad}.ts`, `package.json` (`test:transport`), `tests/e2e/m4.ts`, `tests/unit/{boundaries,m4}.test.ts`.
-  - Docs: `README.md`, `docs/{AD_FORMAT,ARCHITECTURE,DECISIONS,DESIGNER_GUIDE,LIGHTING,OPERATOR_GUIDE}.md` (D32–D35). `examples/` is unchanged.
+  - `pruneUnusedAssets` would have dropped variant models and still fallbacks on any product edit; it now keeps them (unit test).
+  - A swipe on a one-product project was "accepted" and counted as a swap; it is now rejected ("only one product").
+  - The simulator panel's replay table overflowed the Inspector; it is now contained with scrolling.
+  - The M5 walkthrough assumed Reset also switched the viewer off; it now checks the toggle state.
+- **Files changed (M6)** ·
+  - New: `src/core/{interaction,interaction-trace,variants,interactive}.ts`, `src/render3d/three-models.ts`, `src/server/models.ts`, `src/studio/{simulator,models}.ts`, `src/studio/components/{SimulatorPanel,ModelInspector}.tsx`, `tests/unit/{interaction,models,interactive}.test.ts`, `tests/integration/{models,compat}.test.ts`, `tests/e2e/m6.ts`, `tests/interactive-fixture.ts`, `tests/fixtures/v1-package-m5/*`, `.gitattributes`.
+  - Updated: `src/core/{schema,validate,evaluate,edits}.ts`, `src/render/{renderer,effects}.ts`, `src/build/pipeline.ts`, `src/capture/main.ts`, `src/server/{app,workspace}.ts`, `src/studio/{api,store,styles.css}`, `src/studio/components/{Stage,Toolbar,Inspector,ProjectsDialog}.tsx`, `scripts/e2e.ts`, `tests/e2e/{run,m5}.ts`, `tests/unit/{boundaries,validate}.test.ts`, `vite.config.ts`, `package.json` + `bun.lock` (three, @types/three).
+  - Docs: `AGENTS.md`, `README.md`, `docs/{ROADMAP,TESTING,DECISIONS (D36–D40),AD_FORMAT,ARCHITECTURE,DESIGNER_GUIDE,OPERATOR_GUIDE}.md`. `examples/` and `PostM5/` are unchanged.
+- **Measured (this workstation, Edge 159, 1366 × 768)** ·
+  - Interactive campaign creation (2 GLB imports + 2 stills + save): 381–459 ms.
+  - Reopen to first 3D frame: 154 ms.
+  - Preview render: 7–8 ms with a new 3D pose (245 × 436 preview), 0.3–0.4 ms with a cached pose.
+  - JS heap with both variants loaded: 28.9–35.4 MiB.
+  - Full 3D export (360 frames 1080 × 1920, capture + encode + lighting + proof): 78–86 s, close to the 2D reference's ~80 s.
+  - Not measured: GPU memory, a 10-minute frame-time percentile run, or any target display PC (those are M7 measurements).
 - **Remaining failures, skipped checks and constraints** ·
-  - No failing checks.
-  - Nothing physical is verified: DDP delivery to a WLED controller, the `0x0B` vs `0x01` data type, latency and offset, colour and brightness, power loss, and a business day are all F01.
-  - The viewer response values are the implementer's judgement and have no designer review yet.
-  - Windows startup is documented, not configured (not authorized).
-  - Job records and the player's device state are in memory. Revisions, packages and the video cache are never evicted. Interactive Ctrl+C is not automated.
-  - Stability relies on process isolation under Bun 1.4 on Windows (D30, D31, D35).
-- **Next file, change and test** · None in software. For F01: on site, follow `docs/CALIBRATION.md` with a real controller and record the results in this file.
+  - No failing checks in the final three full runs (2 in the repository, 1 clean copy). One earlier full run failed **once** on an M2 check ("a cue intensity edit … leaves the ad pixels unchanged": the wall brightened as expected, but the 2D ad hash differed). It did not reproduce in 2 standalone M2 runs or 3 later full runs, and no M6 code runs in that 2D path. It is recorded as an unexplained intermittent: if it recurs, compare the ad hash before and after the cue edit within the same canvas instance.
+  - The Khronos glTF validator is not bundled. Intake uses this project's own structural policy (D39); running the validator stays a production step.
+  - Byte-identical 3D capture is proven on this machine and Edge build only. No claim is made across GPUs or browsers.
+  - Interaction values (the kit's reference rules) and the 3D studio light rig are the implementer's judgement; no designer has reviewed them yet.
+  - Transparent glass, animation clips, compression and textures beyond the bundled models' use are deferred by policy. The kit models have no textures, so texture paths are covered only by the intake tests.
+  - Still fallbacks are generated only where WebGL works at import.
+  - Everything physical (F01) and all camera work (M8) remain unverified, as before.
+- **Next file, change and test** · Only on request: M7 T16. Add a live-package builder beside `src/build/pipeline.ts` that emits `live-manifest.json` + `runtime/` + an unchanged `fallback/` v1 directory. Test it with `tests/integration/compat.test.ts`-style checks: the v1 fallback must verify alone.
 
 ## Evidence log
 
+- 2026-12-20 · T12 · Before any M6 edit: `bun run check` passed (157 tests across 15 files, 129 browser checks). `bun PostM5/examples/check-reference.mjs` → "PASS 18 reference states" and both GLB checksums verified. The `bun run build-ad ./tests/fixtures/mini --quality draft` package (M5 code) was stored as `tests/fixtures/v1-package-m5`; `inspect-ad` → "Valid package."
+- 2026-12-20 · T13 · `bun test ./tests/unit/interaction.test.ts` → 13 pass. The real reducer's 18 states equal `expected-replay.json` exactly. Also covered: stale session / duplicate / out-of-order / non-advancing / NaN / negative-count rejection; hysteresis without flapping; no gesture during entry; one swipe = one change across 30 repeated frames; cooldown from the last accepted swipe; group suppression and centring; bounded events; new owner neutral; 400 ms leave ease; immediate reset; non-zero default; single-product rejection.
+- 2026-12-20 · T13 · M6 walkthrough on the 2D reference at frame 120:
+  - focus moves to the stage; the centred visitor is byte-identical;
+  - pointer → yaw −14.4 with the frame still 120; D D → −10.8; the wheel enters near and reveals the CTA (`proofs/m6/01`);
+  - the drag is one swipe, rejected with one product; H → shimmer;
+  - typing in the frame field and keys after blur are ignored; ArrowRight still steps to 121;
+  - R gives the exact baseline hash; turning the simulator off restores the frame.
+- 2026-12-20 · T14 · `models.test.ts` 17 pass. Both kit GLBs: bytes, triangles, primitives, vertices and bounds equal the inventory (±0.1 mm), with no warnings. Refused: PNG header, container v1, truncated, >10 MiB, external buffer/image URI, required Draco, transmission extension, BLEND, animation, skins, `javascript:` extras, an accessor past its view, a node cycle, the triangle budget. `integration/models.test.ts` 2 pass: HTTP import with SHA-256, original kept byte-exact, name-only note, served as `model/gltf-binary`; refusals leave no file and a missing write header gives 403.
+- 2026-12-20 · T14/T15 · `interactive.test.ts` 12 pass:
+  - the kit binding becomes a valid v2 campaign with no kit paths;
+  - base at [540, 1363.2]; rect constant over frames 0–359 (no pumping); authored yaw −6 / 0 / +6 / ≈−6 at the seam;
+  - direct seek equals sequential; viewer yaw adds and clamps to 24°; the envelope covers every angle; the shadow footprint changes with yaw;
+  - hiding the hero removes shadow, glint and trail;
+  - Blue swaps model, palette, headline, CTA and cues together, with a wider footprint; the wall accent is directional and off for groups; exports use only the saved default; the Gold source is unchanged;
+  - v1 files with v2 features are refused; pruning keeps variant models and stills.
+- 2026-12-20 · T15 · M6 walkthrough, 3D part (real Studio flow, kit files copied to a temporary folder and deleted before reload):
+  - the project reloads with the real Gold 3D at frame 120 (`proofs/m6/02`); models are registered with SHA-256 and stills;
+  - trace replay: 800 ms near/Gold/−9 (`03`), 1,390 ms Blue once (`04`), 2,500 ms group centred Blue (`05`), 4,900 ms Gold with 3 swaps; all 18 Studio rows equal the expected file; the reset row restores the exact neutral hash;
+  - six rapid swipes → one change and the drawn variant matches; leaving restores the exact Gold preview;
+  - Make default (unsaved) → Ctrl+S → reload shows Blue (`06`); the duplicated Gold copy stays Gold;
+  - export (78.1 s), then a simulated Blue→Gold selection, then export again → "video reused" (isolation); the package has exactly 4 members, v1.0.0, 360 frames, 108,000 lighting bytes;
+  - moved to another folder, the unchanged v1 player plays it (`07`, currentTime 1.55 s);
+  - a truncated GLB is refused with "…truncated…", the revision is unchanged and the state is Saved (`08`); `?webgl=off` draws `hero:still` with the notice (`09`); no page errors.
+- 2026-12-20 · T15 · CLI export of the interactive project (Gold default): `build-ad` 79.2 s; `inspect-ad` valid; ffprobe 1080 × 1920, yuv420p, BT.709, 30/1, 360 frames. The cache was cleared and the capture repeated (85.9 s): the video SHA-256 `dc7a956764a021cc…` is identical and `lighting.rgb` is identical. The approval sheet shows the real 3D bottle at 0/120/180/255/359 with the trail peak at 180.
+- 2026-12-20 · T12 · `tests/integration/compat.test.ts` 2 pass: the M5-built v1 fixture verifies with the current reader and installs and activates in the current player from a moved copy.
+- 2026-12-20 · M6 final · Full check 1 (before the last fixes): 204 tests, 160/161 browser checks; failures were one TS strictness error in the new `models.test.ts` (fixed) and the intermittent M2 check above. Full checks 2 and 3 (final code): 204 pass, 161/161 browser checks, "check passed". Clean copy: 43 packages, 204 pass, 161/161, "check passed".
 - 2026-12-20 · T10 · `bun run test:transport` → 7 pass. Cases:
   - Header `[0x41, seq, 0x0B, 1, offset BE, length BE]`.
   - A 3000-byte frame splits as 1440 / 1440 / 120 bytes at offsets 0, 1440 and 2880, PUSH on the last packet only, sequence wrapping 14 → 15 → 1.
@@ -124,3 +164,4 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
   - only loopback requests; no page errors.
 - 2026-12-20 · Stability · After D30, D31 and verified ports: `bun run check` passed 3/3 consecutively (144 tests, 115 browser checks each). Before the worker isolation it was 1/3 (capture stall, closed browser).
 - 2026-12-20 · Clean install · Git-visible files copied to a path with spaces; `bun install --frozen-lockfile` (35 packages) then `bun run check`: 144 pass, 115 browser checks, check passed.
+

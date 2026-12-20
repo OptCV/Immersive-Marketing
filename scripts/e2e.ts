@@ -1,7 +1,7 @@
-// bun run test:e2e — browser walkthroughs for M1–M5 in the installed Edge/Chrome.
+// bun run test:e2e — browser walkthroughs for M1–M6 in the installed Edge/Chrome.
 // Each walkthrough runs in its own process with its own service and throwaway
 // workspace (tests/e2e/run.ts), then the service is stopped and restarted once to
-// prove a clean restart. Screenshots: proofs/m1/ … proofs/m5/.
+// prove a clean restart. Screenshots: proofs/m1/ … proofs/m6/.
 //   bun run test:e2e [-- --no-build] [-- --headed] [-- --skip-media]
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,9 +27,9 @@ const plan: [string, string][] = [
   ['m1', 'M1 walkthrough'],
   ['m2', 'M2 walkthrough'],
   ['m5', 'M5 walkthrough (simulated viewer)'],
-  ...(args.includes('--skip-media') ? [] : ([['m3', 'M3 walkthrough'], ['m4', 'M4 walkthrough (play-ad, DDP loopback)']] as [string, string][])),
+  ...(args.includes('--skip-media') ? [] : ([['m3', 'M3 walkthrough'], ['m4', 'M4 walkthrough (play-ad, DDP loopback)'], ['m6', 'M6 walkthrough (viewer simulation, 3D products, export)']] as [string, string][])),
 ]
-if (args.includes('--skip-media')) console.log('[e2e] M3 and M4 SKIPPED (--skip-media)')
+if (args.includes('--skip-media')) console.log('[e2e] M3, M4 and M6 SKIPPED (--skip-media)')
 console.log(`[e2e] ${browser.channel} · one process per walkthrough`)
 
 const results: CheckResult[] = []
@@ -71,7 +71,7 @@ try {
   await service.exited
   console.log(`\n${down ? '  ✓' : '  ✗'} service stops (port released) and restarts cleanly on ${port}`)
   if (!down) failed++
-  console.log(`\n[e2e] ${results.length + 1 - failed} passed, ${failed} failed. Screenshots: proofs/m1/ … proofs/m5/`)
+  console.log(`\n[e2e] ${results.length + 1 - failed} passed, ${failed} failed. Screenshots: proofs/m1/ … proofs/m6/`)
 } finally {
   rmSync(tmp, { recursive: true, force: true })
 }

@@ -1,0 +1,152 @@
+{
+  "format": "studio-reference-trace",
+  "version": 1,
+  "units": "ms",
+  "frame": 120,
+  "rows": [
+    {
+      "seq": 0,
+      "tMs": 0,
+      "count": 0,
+      "x": 0.5,
+      "proximity": 0,
+      "event": "none"
+    },
+    {
+      "seq": 1,
+      "tMs": 400,
+      "count": 1,
+      "x": 0.5,
+      "proximity": 0.2,
+      "event": "none"
+    },
+    {
+      "seq": 2,
+      "tMs": 800,
+      "count": 1,
+      "x": 0.25,
+      "proximity": 0.7,
+      "event": "none"
+    },
+    {
+      "seq": 3,
+      "tMs": 1000,
+      "count": 1,
+      "x": 0.75,
+      "proximity": 0.56,
+      "event": "none"
+    },
+    {
+      "seq": 4,
+      "tMs": 1300,
+      "count": 1,
+      "x": 0.75,
+      "proximity": 0.72,
+      "event": "swipeRight"
+    },
+    {
+      "seq": 5,
+      "tMs": 1390,
+      "count": 1,
+      "x": 0.75,
+      "proximity": 0.72,
+      "event": "swipeRight"
+    },
+    {
+      "seq": 6,
+      "tMs": 1650,
+      "count": 1,
+      "x": 0.6,
+      "proximity": 0.72,
+      "event": "raise"
+    },
+    {
+      "seq": 7,
+      "tMs": 1810,
+      "count": 1,
+      "x": 0.55,
+      "proximity": 0.74,
+      "event": "raise"
+    },
+    {
+      "seq": 8,
+      "tMs": 2260,
+      "count": 1,
+      "x": 0.5,
+      "proximity": 0.41,
+      "event": "none"
+    },
+    {
+      "seq": 9,
+      "tMs": 2500,
+      "count": 2,
+      "x": 0.8,
+      "proximity": 0.71,
+      "event": "swipeLeft"
+    },
+    {
+      "seq": 10,
+      "tMs": 3000,
+      "count": 1,
+      "x": 0.6,
+      "proximity": 0.81,
+      "event": "swipeLeft"
+    },
+    {
+      "seq": 11,
+      "tMs": 3250,
+      "count": 1,
+      "x": 0.45,
+      "proximity": 0.75,
+      "event": "none"
+    },
+    {
+      "seq": 12,
+      "tMs": 3500,
+      "count": 1,
+      "x": 0.45,
+      "proximity": 0.75,
+      "event": "swipeLeft"
+    },
+    {
+      "seq": 13,
+      "tMs": 3950,
+      "count": 1,
+      "x": 0.2,
+      "proximity": 0.79,
+      "event": "swipeRight"
+    },
+    {
+      "seq": 14,
+      "tMs": 4500,
+      "count": 1,
+      "x": 0.5,
+      "proximity": 0.86,
+      "event": "swipeRight"
+    },
+    {
+      "seq": 15,
+      "tMs": 4900,
+      "count": 0,
+      "x": 0.5,
+      "proximity": 0,
+      "event": "none"
+    },
+    {
+      "seq": 16,
+      "tMs": 5200,
+      "count": 1,
+      "x": 0.5,
+      "proximity": 0.35,
+      "event": "none"
+    },
+    {
+      "seq": 17,
+      "tMs": 5550,
+      "count": 0,
+      "x": 0.5,
+      "proximity": 0,
+      "event": "reset"
+    }
+  ]
+}

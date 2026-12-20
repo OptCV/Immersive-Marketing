@@ -1,17 +1,21 @@
 // Zod contracts for the editable source (campaign.json, scene.json, cues.json).
 // Structural validation only; cross-file semantics live in validate.ts.
 import { z } from 'zod'
+import { interactionRulesSchema } from './interaction.ts'
 
 export const SOURCE_FORMAT = 'immersive-source'
 export const SOURCE_FORMAT_VERSION = '1.0.0'
-export const SUPPORTED_SOURCE_MAJOR = 1
+/** Version 2 adds 3D subjects, model assets, yaw tracks and interaction variants (D36). A v1 source keeps version 1. */
+export const SOURCE_FORMAT_VERSION_INTERACTIVE = '2.0.0'
+export const SUPPORTED_SOURCE_MAJOR = 2
+export const SUPPORTED_SOURCE_MAJORS = [1, 2] as const
 
 export const VISUAL_ROLES = ['background', 'atmosphere', 'subject', 'visualEffects', 'branding'] as const
 export const ROLES = [...VISUAL_ROLES, 'environmentalLighting'] as const
 export type VisualRole = (typeof VISUAL_ROLES)[number]
 export type Role = (typeof ROLES)[number]
 
-export const ELEMENT_KINDS = ['asset', 'text', 'shadow', 'glint', 'trail'] as const
+export const ELEMENT_KINDS = ['asset', 'text', 'shadow', 'glint', 'trail', 'model3d'] as const
 export type ElementKind = (typeof ELEMENT_KINDS)[number]
 
 export const GENERATORS = ['stoneStage', 'perfumeBottle', 'goldDust'] as const
@@ -26,7 +30,8 @@ export type EdgeName = (typeof EDGE_NAMES)[number]
 export const LIGHTING_MODES = ['ambient', 'cinematic', 'hybrid'] as const
 export type LightingMode = (typeof LIGHTING_MODES)[number]
 
-export const ANIMATABLE = ['opacity', 'progress', 'x', 'y', 'scale', 'rotation'] as const
+/** 'yaw' (degrees about the vertical axis) applies to 3D subjects only and needs source version 2. */
+export const ANIMATABLE = ['opacity', 'progress', 'x', 'y', 'scale', 'rotation', 'yaw'] as const
 export type AnimatableProperty = (typeof ANIMATABLE)[number]
 
 export const MAX_ELEMENTS = 128
@@ -42,6 +47,7 @@ const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'must be a six-digit sRGB hex 
 const finite = z.number().finite()
 const unit = z.number().min(0).max(1)
 const vec2 = z.tuple([finite, finite])
+const vec3 = z.tuple([finite, finite, finite])
 const positiveVec2 = z.tuple([z.number().positive().max(4), z.number().positive().max(4)])
 const semver = z.string().regex(/^\d+\.\d+\.\d+$/, 'must be a semantic version such as 1.0.0')
 const evenPixels = z
@@ -75,6 +81,33 @@ export const campaignSchema = z.strictObject({
   palette: z.record(name, hex),
   // Each asset entry is dispatched by shape in validate.ts so errors can name the asset.
   assets: z.array(z.record(z.string(), z.unknown())).max(MAX_ASSETS),
+  /** v2: viewer behavior and the product variants a viewer can switch between (D36, D37). Data only. */
+  interaction: z
+    .strictObject({
+      rules: interactionRulesSchema,
+      /** The subject element whose artwork the variants replace. */
+      subjectId: id,
+      /** Elements revealed while a single viewer is near (e.g. the call to action). */
+      reveal: z.array(id).max(8),
+      /** The explicitly saved variant that exports and the neutral preview use. */
+      defaultVariant: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+      variants: z
+        .array(
+          z.strictObject({
+            key: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be a short lowercase key'),
+            name: z.string().min(1).max(60),
+            tint: hex,
+            assetId: id,
+            palette: z.record(name, hex).optional(),
+            text: z.record(id, z.string().min(1).max(200)).optional(),
+            cueColors: z.record(id, hex).optional(),
+            baseColor: hex.optional(),
+          }),
+        )
+        .min(1)
+        .max(8),
+    })
+    .optional(),
   /** Flattened sources only: the normalized input video and how it was fitted. */
   video: z
     .strictObject({
@@ -104,11 +137,31 @@ export const fileAssetSchema = z.strictObject({
   height: z.number().int().positive().max(MAX_IMAGE_SIDE),
 })
 
+/** A project-local GLB (v2). Measured and hashed by the local importer; the bytes are resolved by path, never by URL. */
+export const modelAssetSchema = z.strictObject({
+  id,
+  path: z.string(),
+  mediaType: z.literal('model/gltf-binary'),
+  credit: z.string().min(1).max(500),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'must be a lowercase SHA-256 hex digest'),
+  bytes: z.number().int().positive(),
+  triangles: z.number().int().positive(),
+  /** Model-space bounds in meters (Y up, front +Z), as measured at import. */
+  bounds: z.strictObject({ min: vec3, max: vec3 }),
+  /** Transparent still of the neutral pose with identical framing, used only when 3D is unavailable. */
+  fallbackAssetId: id.optional(),
+})
+export type ModelAsset = z.infer<typeof modelAssetSchema>
+
 export type StoneStageAsset = z.infer<(typeof generatorAssetSchemas)['stoneStage']>
 export type PerfumeBottleAsset = z.infer<(typeof generatorAssetSchemas)['perfumeBottle']>
 export type GoldDustAsset = z.infer<(typeof generatorAssetSchemas)['goldDust']>
 export type FileAsset = z.infer<typeof fileAssetSchema>
-export type AssetDefinition = StoneStageAsset | PerfumeBottleAsset | GoldDustAsset | FileAsset
+export type AssetDefinition = StoneStageAsset | PerfumeBottleAsset | GoldDustAsset | FileAsset | ModelAsset
+
+export function isModelAsset(asset: AssetDefinition | undefined): asset is ModelAsset {
+  return !!asset && 'mediaType' in asset && asset.mediaType === 'model/gltf-binary'
+}
 
 // ---------- scene.json ----------
 
@@ -176,6 +229,19 @@ export const elementSchemas = {
     binding: z.literal('alpha'),
     colorSlot: name,
   }),
+  /** A subject drawn from a GLB (v2): same id, anchor, layout and dependants as any subject. */
+  model3d: z.strictObject({
+    ...common,
+    kind: z.literal('model3d'),
+    assetId: id,
+    fit: z.enum(['contain']).optional(),
+    box: positiveVec2.optional(),
+    /** Initial orientation in degrees (added to any authored yaw track). */
+    yaw: z.number().min(-180).max(180).optional(),
+    /** Final orientation is clamped to ±yawLimitDeg (preflighted turn range). */
+    yawLimitDeg: z.number().min(0).max(45).optional(),
+    mount: z.strictObject({ pivot: z.literal('base-center'), front: z.literal('+Z'), up: z.literal('+Y') }).optional(),
+  }),
   trail: z.strictObject({
     ...common,
     kind: z.literal('trail'),
@@ -194,7 +260,8 @@ export type TextElement = z.infer<(typeof elementSchemas)['text']>
 export type ShadowElement = z.infer<(typeof elementSchemas)['shadow']>
 export type GlintElement = z.infer<(typeof elementSchemas)['glint']>
 export type TrailElement = z.infer<(typeof elementSchemas)['trail']>
-export type SceneElement = AssetElement | TextElement | ShadowElement | GlintElement | TrailElement
+export type ModelElement = z.infer<(typeof elementSchemas)['model3d']>
+export type SceneElement = AssetElement | TextElement | ShadowElement | GlintElement | TrailElement | ModelElement
 
 export const sceneEnvelopeSchema = z.strictObject({
   elements: z.array(z.record(z.string(), z.unknown())).max(MAX_ELEMENTS),

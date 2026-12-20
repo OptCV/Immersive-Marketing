@@ -7,13 +7,39 @@ import { linearToByte, srgbToLinear } from '../lighting/color.ts'
 import type { EdgeLayout } from '../lighting/layout.ts'
 import { clamp01, lerp, peakEnvelope, signedFrameDistance, smoothstep } from './math.ts'
 import { elementRandom, hashSeed } from './rng.ts'
-import type { EdgeName, GoldDustAsset, PerfumeBottleAsset, Role, StoneStageAsset, VisualRole } from './schema.ts'
+import { isModelAsset, type AssetDefinition, type EdgeName, type FileAsset, type GoldDustAsset, type ModelAsset, type PerfumeBottleAsset, type Role, type StoneStageAsset, type VisualRole } from './schema.ts'
+import type { InteractionRules } from './interaction.ts'
 import { normalizeFrame } from './time.ts'
 import { sampleTrack } from './tracks.ts'
 import type { ResolvedElement, ValidatedProject } from './validate.ts'
 
-export type ViewerInput = { present: boolean; x: number; proximity: number }
+/**
+ * Normalized viewer values for one evaluated frame. present/x/proximity are the
+ * T11 contract; the optional fields come from the M6 behavior reducer
+ * (core/interaction.ts) and are absent for a plain T11 viewer.
+ */
+export type ViewerInput = {
+  present: boolean
+  x: number
+  proximity: number
+  /** Vertical position from the top (0–1); moves the highlight slightly. */
+  y?: number
+  /** Logical viewer yaw in degrees for a 3D subject (before the authored turn and the clamp). */
+  yawDeg?: number
+  /** A single viewer is near: reveal elements listed in interaction.reveal. */
+  near?: boolean
+  /** One active visitor: directional light accent allowed (false in group mode). */
+  single?: boolean
+  /** Raise shimmer envelope 0–1 and its phase 0–1. */
+  flare?: number
+  flarePhase?: number
+}
 export const NEUTRAL_VIEWER: ViewerInput = Object.freeze({ present: false, x: 0.5, proximity: 0 })
+
+/** Raster artwork with a path (not a 3D model). */
+export function isRasterAsset(asset: AssetDefinition | undefined): asset is FileAsset {
+  return !!asset && 'path' in asset && !isModelAsset(asset)
+}
 
 /**
  * How the scene answers a simulated viewer (T11). All responses are bounded,
@@ -36,6 +62,13 @@ function viewerDx(v: ViewerInput): number {
   return v.present ? Math.min(1, Math.max(0, v.x)) - 0.5 : 0
 }
 
+/** The highlight's small vertical response (fraction of the sweep per unit y offset). */
+const HIGHLIGHT_Y = 0.1
+/** Default turn range for 3D subjects (degrees either side). */
+export const DEFAULT_YAW_LIMIT = 24
+/** Elements revealed while near, when a v1 project has no interaction block. */
+const DEFAULT_REVEAL = ['cta'] as const
+
 /** Temporary inspection state. Lives outside the source and never reaches an export. */
 export type Inspection = {
   hiddenRoles?: readonly Role[]
@@ -54,11 +87,29 @@ export const DEFAULT_GROUND = 0.71
 /** A project-local raster file, already validated and measured at import. */
 export type ImageRef = { assetId: string; path: string; width: number; height: number }
 
+/** A 3D subject for the renderer's model pass: bytes by path, pose in degrees, fixed framing envelope in meters. */
+export type ModelRef = {
+  assetId: string
+  path: string
+  sha256: string
+  bounds: ModelAsset['bounds']
+  /** Final yaw in degrees (authored + viewer, clamped). Converted to radians only at the 3D boundary. */
+  yawDeg: number
+  /** Width × height (meters) of the largest projected silhouette over the allowed turn; framing never changes with yaw. */
+  envelope: { w: number; h: number }
+  /** Studio rim-light tint (the variant's light color). Separate from the environmental LEDs. */
+  tint: string
+  fallback?: ImageRef
+}
+
 export type SubjectGeometry = {
   elementId: string
-  /** Built-in silhouette, or 'image' for imported artwork whose alpha is the mask. */
-  shape: PerfumeBottleAsset['shape'] | 'image'
+  /** Built-in silhouette, 'image' for imported artwork whose alpha is the mask, or 'model' for a GLB whose rendered alpha is the mask. */
+  shape: PerfumeBottleAsset['shape'] | 'image' | 'model'
   image?: ImageRef
+  model?: ModelRef
+  /** Width of the current silhouette at its base in canvas pixels (3D: changes with yaw), for the contact shadow. */
+  footprintW?: number
   /** Bounding box of the artwork in canvas pixels. */
   rect: Rect
   /** Anchor (base) point in canvas pixels. */
@@ -85,12 +136,13 @@ export type DrawOp =
       colors: { back: string; light: string; metal: string }
     })
   | (OpBase & { type: 'perfumeBottle'; subject: SubjectGeometry })
+  | (OpBase & { type: 'model3d'; subject: SubjectGeometry })
   | (OpBase & { type: 'image'; image: ImageRef; rect: Rect; anchor: Point; rotation: number; subject?: SubjectGeometry })
   /** Flattened source: the normalized input video at an integer frame, filling the canvas. */
   | (OpBase & { type: 'video'; video: ImageRef; frame: number; rect: Rect })
   | (OpBase & { type: 'goldDust'; plane: 'back' | 'front'; particles: Particle[]; color: string; glow: string })
   | (OpBase & { type: 'shadow'; subject: SubjectGeometry; color: string })
-  | (OpBase & { type: 'glint'; subject: SubjectGeometry; progress: number; color: string })
+  | (OpBase & { type: 'glint'; subject: SubjectGeometry; progress: number; color: string; shimmer?: boolean })
   | (OpBase & {
       type: 'trail'
       subject: SubjectGeometry
@@ -161,17 +213,44 @@ function isActive(el: ResolvedElement, frame: number): boolean {
 export function artworkAspect(project: ValidatedProject, assetId: string): number | undefined {
   const asset = project.assets[assetId]
   if (!asset) return undefined
+  if (isModelAsset(asset)) {
+    const env = modelEnvelope(asset.bounds, DEFAULT_YAW_LIMIT)
+    return env.w / env.h
+  }
   if ('path' in asset) return asset.width / asset.height
   if (asset.generator === 'perfumeBottle') return BOTTLE_ASPECT[asset.shape]
   return undefined
 }
 
+/** Half extents about the base-centre pivot. */
+function halfExtents(bounds: ModelAsset['bounds']): { ax: number; az: number; h: number } {
+  return { ax: (bounds.max[0] - bounds.min[0]) / 2, az: (bounds.max[2] - bounds.min[2]) / 2, h: bounds.max[1] - bounds.min[1] }
+}
+
+/** Projected width (meters) of the bounds box seen from the front, turned by `yawDeg` about the vertical axis. */
+export function projectedWidth(bounds: ModelAsset['bounds'], yawDeg: number): number {
+  const { ax, az } = halfExtents(bounds)
+  const t = (yawDeg * Math.PI) / 180
+  return 2 * (ax * Math.abs(Math.cos(t)) + az * Math.abs(Math.sin(t)))
+}
+
+/** Largest projected silhouette over ±limit: fit once to this, so the product never pumps while turning. */
+export function modelEnvelope(bounds: ModelAsset['bounds'], limitDeg: number): { w: number; h: number } {
+  const { ax, az, h } = halfExtents(bounds)
+  const limit = (Math.min(90, Math.max(0, limitDeg)) * Math.PI) / 180
+  const best = Math.min(limit, Math.atan2(az, ax)) // ax·cos t + az·sin t peaks at atan2(az, ax)
+  return { w: 2 * (ax * Math.cos(best) + az * Math.sin(best)), h }
+}
+
 /** Geometry of a subject artwork at a frame, whether or not it is drawn. */
-export function subjectGeometry(project: ValidatedProject, el: ResolvedElement, frame: number): SubjectGeometry | undefined {
-  if (el.kind !== 'asset') return undefined
+export function subjectGeometry(project: ValidatedProject, el: ResolvedElement, frame: number, viewer: ViewerInput = NEUTRAL_VIEWER): SubjectGeometry | undefined {
+  if (el.kind !== 'asset' && el.kind !== 'model3d') return undefined
   const asset = project.assets[el.assetId]
-  const aspect = artworkAspect(project, el.assetId)
-  if (!asset || aspect === undefined) return undefined
+  if (!asset) return undefined
+  const limit = el.kind === 'model3d' ? (el.yawLimitDeg ?? DEFAULT_YAW_LIMIT) : DEFAULT_YAW_LIMIT
+  const envelope = isModelAsset(asset) ? modelEnvelope(asset.bounds, limit) : undefined
+  const aspect = envelope ? envelope.w / envelope.h : artworkAspect(project, el.assetId)
+  if (aspect === undefined) return undefined
   const { width: W, height: H } = project.campaign.canvas
   const box = el.box ?? [1, 1]
   const boxW = box[0] * W
@@ -187,10 +266,29 @@ export function subjectGeometry(project: ValidatedProject, el: ResolvedElement, 
   const px = sampleTrack(el.resolvedTracks.x, frame, px0) * W
   const py = sampleTrack(el.resolvedTracks.y, frame, py0) * H
   const [ax, ay] = el.anchor ?? [0.5, 0.5]
+  let model: ModelRef | undefined
+  let footprintW: number | undefined
+  if (isModelAsset(asset) && envelope && el.kind === 'model3d') {
+    const authored = (el.yaw ?? 0) + sampleTrack(el.resolvedTracks.yaw, frame, 0)
+    const yawDeg = Math.max(-limit, Math.min(limit, authored + (viewer.present ? (viewer.yawDeg ?? 0) : 0)))
+    const fallback = asset.fallbackAssetId ? project.assets[asset.fallbackAssetId] : undefined
+    model = {
+      assetId: asset.id,
+      path: asset.path,
+      sha256: asset.sha256,
+      bounds: asset.bounds,
+      yawDeg: Math.round(yawDeg * 1000) / 1000 || 0,
+      envelope,
+      tint: paletteColor(project, 'light', '#FFC276'),
+      ...(isRasterAsset(fallback) ? { fallback: { assetId: fallback.id, path: fallback.path, width: fallback.width, height: fallback.height } } : {}),
+    }
+    footprintW = projectedWidth(asset.bounds, model.yawDeg) * (h / envelope.h)
+  }
   return {
     elementId: el.id,
-    shape: 'path' in asset ? 'image' : asset.generator === 'perfumeBottle' ? asset.shape : 'image',
-    ...('path' in asset ? { image: { assetId: asset.id, path: asset.path, width: asset.width, height: asset.height } } : {}),
+    shape: model ? 'model' : isRasterAsset(asset) ? 'image' : 'generator' in asset && asset.generator === 'perfumeBottle' ? asset.shape : 'image',
+    ...(isRasterAsset(asset) ? { image: { assetId: asset.id, path: asset.path, width: asset.width, height: asset.height } } : {}),
+    ...(model ? { model, footprintW: footprintW! } : {}),
     rect: { x: px - ax * w, y: py - ay * h, w, h },
     anchor: [px, py],
     rotation: sampleTrack(el.resolvedTracks.rotation, frame, el.rotation ?? 0),
@@ -260,6 +358,30 @@ function trailPath(subject: SubjectGeometry, edge: EdgeName, width: number, heig
   return points
 }
 
+/** Horizontal position (0 = audience left, 1 = right) of each logical zone, clockwise from the upper left. */
+export function zoneColumns(layout: EdgeLayout): number[] {
+  const [top, right, bottom, left] = layout
+  const out: number[] = []
+  for (let i = 0; i < top; i++) out.push((i + 0.5) / top)
+  for (let i = 0; i < right; i++) out.push(1)
+  for (let i = 0; i < bottom; i++) out.push(1 - (i + 0.5) / bottom)
+  for (let i = 0; i < left; i++) out.push(0)
+  return out
+}
+
+/** Blend zones toward `color` in linear light, weighted by closeness to the viewer's side. */
+function applyWallAccent(rgb: Uint8Array, layout: EdgeLayout, x: number, mix: number, color: string): void {
+  const target = [1, 3, 5].map((i) => srgbToLinear(parseInt(color.slice(i, i + 2), 16)))
+  zoneColumns(layout).forEach((col, z) => {
+    const w = mix * Math.max(0, 1 - Math.abs(col - x) / 0.5)
+    if (w <= 0) return
+    for (let c = 0; c < 3; c++) {
+      const i = z * 3 + c
+      rgb[i] = linearToByte(srgbToLinear(rgb[i]!) * (1 - w) + target[c]! * w)
+    }
+  })
+}
+
 export function evaluateScene(
   project: ValidatedProject,
   frameInput: number,
@@ -285,9 +407,22 @@ export function evaluateScene(
   const geometry: Record<string, SubjectGeometry> = {}
   for (const el of project.elements) {
     if (el.role !== 'subject') continue
-    const g = subjectGeometry(project, el, frame)
+    const g = subjectGeometry(project, el, frame, viewer)
     if (g) geometry[el.id] = g
   }
+
+  // Viewer response: an interactive (v2) campaign carries its own bounded rules
+  // (u = 2x − 1: backdrop −parallaxWidth·u, near dust +dustWidth·u, canvas widths);
+  // a v1 project keeps the T11 response exactly.
+  const rules: InteractionRules | undefined = campaign.interaction?.rules
+  const dx = viewerDx(viewer)
+  const u = 2 * dx
+  const backdropShift = (overscanPx: number) =>
+    rules ? Math.max(-overscanPx, Math.min(overscanPx, -rules.parallaxWidth * u * W)) : Math.max(-overscanPx, Math.min(overscanPx, -dx * 2 * VIEWER_RESPONSE.backdrop * overscanPx))
+  const dustShift = (plane: 'back' | 'front') =>
+    rules ? (plane === 'front' ? rules.dustWidth * u * W : -0.5 * rules.parallaxWidth * u * W) : -dx * (plane === 'front' ? VIEWER_RESPONSE.dustFront : VIEWER_RESPONSE.dustBack) * W
+  const highlightShift = dx * VIEWER_RESPONSE.glint + (viewer.present && viewer.y !== undefined ? (viewer.y - 0.5) * HIGHLIGHT_Y : 0)
+  const reveal = new Set<string>(viewer.near ? (campaign.interaction?.reveal ?? DEFAULT_REVEAL) : [])
   const firstSubject = project.elements.find((el) => el.role === 'subject' && el.position)
   const groundY = (firstSubject?.position?.[1] ?? DEFAULT_GROUND) * H
   const groundX = (firstSubject?.position?.[0] ?? 0.5) * W
@@ -308,7 +443,7 @@ export function evaluateScene(
 
   if (campaign.kind === 'flattened' && campaign.video) {
     const asset = project.assets[campaign.video.assetId]
-    if (asset && 'path' in asset) {
+    if (isRasterAsset(asset)) {
       const hidden = hiddenRoles.has('background') || (soloActive && !soloRoles.has('background'))
       if (!hidden) {
         ops.push({
@@ -339,7 +474,7 @@ export function evaluateScene(
       status[el.id] = { status: 'hidden', reason: 'outside the current solo' }
       continue
     }
-    if (!isActive(el, frame)) {
+    if (!isActive(el, frame) && !reveal.has(el.id)) {
       status[el.id] = { status: 'inactive', reason: `active from ${el.interval[0]} to ${el.interval[1] - 1}` }
       continue
     }
@@ -356,16 +491,17 @@ export function evaluateScene(
       subject = geometry[owner.id]
     }
 
-    const opacity = elementOpacity(el, frame)
+    // A near viewer reveals the offer (never moves it); authored opacity wins when higher.
+    const opacity = reveal.has(el.id) ? Math.max(isActive(el, frame) ? elementOpacity(el, frame) : 0, el.opacity ?? 1) : elementOpacity(el, frame)
     const base = { elementId: el.id, role: el.role, z: el.z, opacity }
 
     let op: DrawOp | undefined
     switch (el.kind) {
       case 'asset': {
         const asset = project.assets[el.assetId]
-        if (!asset) break
+        if (!asset || isModelAsset(asset)) break
         if ('path' in asset) {
-          const g = subjectGeometry(project, el, frame)
+          const g = subjectGeometry(project, el, frame, viewer)
           if (!g) break
           op = {
             ...base,
@@ -382,7 +518,7 @@ export function evaluateScene(
           const a = asset as StoneStageAsset
           const ox = a.overscan * W
           const oy = a.overscan * H
-          const travel = Math.max(-ox, Math.min(ox, -viewerDx(viewer) * 2 * VIEWER_RESPONSE.backdrop * ox))
+          const travel = backdropShift(ox)
           op = {
             ...base,
             type: 'stoneStage',
@@ -400,7 +536,7 @@ export function evaluateScene(
             },
           }
         } else if (asset.generator === 'perfumeBottle') {
-          const g = geometry[el.id] ?? subjectGeometry(project, el, frame)
+          const g = geometry[el.id] ?? subjectGeometry(project, el, frame, viewer)
           if (g) op = { ...base, type: 'perfumeBottle', subject: g }
         } else if (asset.generator === 'goldDust') {
           const a = asset as GoldDustAsset
@@ -410,7 +546,7 @@ export function evaluateScene(
             type: 'goldDust',
             plane,
             particles: dustParticles(campaign.seed, el.id, a.count, plane, frame, campaign.frameCount, W, H, keepOut).map((p) => {
-              const shift = -viewerDx(viewer) * (plane === 'front' ? VIEWER_RESPONSE.dustFront : VIEWER_RESPONSE.dustBack) * W
+              const shift = dustShift(plane)
               return shift === 0 ? p : { ...p, x: p.x + shift }
             }),
             color: paletteColor(project, 'light', '#FFC276'),
@@ -419,13 +555,22 @@ export function evaluateScene(
         }
         break
       }
+      case 'model3d': {
+        const g = geometry[el.id]
+        if (g?.model) op = { ...base, type: 'model3d', subject: g }
+        break
+      }
       case 'shadow':
         if (subject) op = { ...base, type: 'shadow', subject, color: paletteColor(project, el.colorSlot, '#000000') }
         break
       case 'glint': {
         if (!subject) break
-        const progress = clamp01(sampleTrack(el.resolvedTracks.progress, frame, 0) + viewerDx(viewer) * VIEWER_RESPONSE.glint)
+        const progress = clamp01(sampleTrack(el.resolvedTracks.progress, frame, 0) + highlightShift)
         op = { ...base, type: 'glint', subject, progress, color: paletteColor(project, el.colorSlot, '#FFFFFF') }
+        // A raised hand: one soft shimmer across the product, clipped to the same mask.
+        if (viewer.present && (viewer.flare ?? 0) > 0) {
+          ops.push({ ...base, opacity: Math.min(1, 0.85 * (viewer.flare ?? 0)), type: 'glint', subject, progress: clamp01(viewer.flarePhase ?? 0), color: paletteColor(project, el.colorSlot, '#FFFFFF'), shimmer: true })
+        }
         break
       }
       case 'trail': {
@@ -484,8 +629,13 @@ export function evaluateScene(
     frameCount: campaign.frameCount,
     loop: campaign.loop,
   })
-  // A nearer viewer gets gently more wall light (bounded; device caps still apply later).
-  if (viewer.present && viewer.proximity > 0) {
+  if (rules) {
+    // Interactive campaign: a restrained accent toward the viewer's side in the variant's
+    // light colour, at most peakLedMix × proximity, only for one active visitor (D37).
+    const mix = viewer.present && viewer.single ? rules.peakLedMix * clamp01(viewer.proximity) : 0
+    if (mix > 0) applyWallAccent(rgb, project.lighting.layout, clamp01(viewer.x), mix, paletteColor(project, 'light', '#FFC276'))
+  } else if (viewer.present && viewer.proximity > 0) {
+    // T11 (v1): a nearer viewer gets gently more wall light (bounded; device caps still apply later).
     const gain = 1 + VIEWER_RESPONSE.light * Math.min(1, Math.max(0, viewer.proximity))
     for (let i = 0; i < rgb.length; i++) rgb[i] = linearToByte(Math.min(1, srgbToLinear(rgb[i]!) * gain))
   }

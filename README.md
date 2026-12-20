@@ -50,14 +50,15 @@ Inspect the working tree and STATUS.md. Recover any partial work before adding f
 
 The [AUREL project](examples/aurel/campaign.json), [scene](examples/aurel/scene.json) and [cues](examples/aurel/cues.json) define the first build target. The built-in artwork generators still need implementation. The two [warm](examples/briefs/golden-hour.json) and [cool](examples/briefs/blue-hour.json) briefs test reuse. Both [100-zone](examples/profiles/virtual-100.json) and [reversed 200-LED](examples/profiles/reversed-200.json) profiles are simulated. No network destination is included.
 
-## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge 159 · FFmpeg 9.1, 2026-12-20, M1–M5 software)
+## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge 159 · FFmpeg 9.1, 2026-12-20, M1–M6 software)
 
-All five software milestones are implemented:
+Six software milestones are implemented:
 - the AUREL browser demonstration runs from a local loopback service;
 - designers duplicate, create from a brief, edit, replace the product, save and reopen campaigns;
 - saved revisions export to verified offline playback packages (video, lighting track, poster) with a separate approval proof, and finished MP4s import as flattened projects;
 - a local player installs and plays packages offline with simulated LEDs, and can drive a WLED controller over DDP after explicit arming (tested on loopback only);
-- the Studio can preview a simulated viewer.
+- the Studio simulates a viewer with mouse, wheel, drag and keyboard (presence, position, approach, two viewers, swipe, raise, reset) and replays recorded traces through one behavior reducer (M6);
+- interactive campaigns put real 3D products (local GLB files, checked on import) in the subject slot, switch Gold and Blue variants as one update, and export the saved default, including its 3D motion, as an ordinary package (M6).
 
 Preview needs no FFmpeg. Export and import need FFmpeg and ffprobe (`winget install --id Gyan.FFmpeg`, then open a new terminal). The player needs neither. No cloud account, WSL, Docker, camera or internet is needed. The [release readiness report](docs/RELEASE_READINESS.md) lists what is verified and what remains for the field pilot.
 
@@ -66,7 +67,7 @@ bun install            # dependencies from bun.lock
 bun run doctor         # toolchain, ports, workspace, reference validity, optional tools
 bun run demo           # build, then open http://127.0.0.1:4317/ (Ctrl+C stops)
 bun run dev            # Vite UI http://127.0.0.1:5173/ + service :4317 (Ctrl+C stops both)
-bun run check          # type checks, headless + media + transport tests, build, M1–M5 browser walkthroughs
+bun run check          # type checks, headless + media + transport tests, build, M1–M6 browser walkthroughs
 bun run build          # production bundle in dist/
 bun run validate-ad ./examples/aurel                     # validate a source directory or workspace project
 bun run create-ad ./examples/briefs/blue-hour.json       # new project from a brief (add --canvas 1920x1080)
@@ -78,7 +79,7 @@ bun run test:transport # DDP adapter against a UDP receiver on 127.0.0.1 only
 
 Other commands:
 - `bun run test`: headless, media, player and transport tests. Media tests skip with a notice if FFmpeg or a browser is missing.
-- `bun run test:e2e`: browser walkthroughs, one process each; screenshots in `proofs/m1/` to `proofs/m5/`. Add `-- --skip-media` to skip export and player.
+- `bun run test:e2e`: browser walkthroughs, one process each; screenshots in `proofs/m1/` to `proofs/m6/`. Add `-- --skip-media` to skip export, player and the M6 3D walkthrough.
 - `bun run check -- --fast`: skip the browser walkthroughs.
 - `bun run demo -- --no-build --open`.
 
@@ -87,7 +88,8 @@ Change the port with `$env:IMMERSIVE_PORT=4318`. Browser tests drive the install
 **In the Studio.**
 - Space plays or pauses, ← and → step one frame, Home returns to frame 0.
 - The left panel hides or solos roles and elements for inspection only.
-- **Wall light**, **Zones** and **Viewer** sit above the display.
+- **Wall light**, **Zones** and **Simulate viewer** sit above the display. While simulating, the stage takes A/D W/S, +/−, P, G, Q/E, H and R (see the designer guide).
+- **Projects → New interactive campaign** builds the 3D AUREL from an interaction binding and two GLBs (for example the files in `PostM5/`). `?webgl=off` previews the no-3D fallback.
 - Select the `glintExit` marker chip to move the shared marker temporarily; **Reset to 180** restores it.
 - **Clean screen** shows the bare advertisement fullscreen; Escape returns.
 - `?frame=180` opens paused on a frame; `?project=<id>` opens a workspace project.

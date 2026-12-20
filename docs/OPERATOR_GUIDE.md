@@ -80,3 +80,7 @@ Physical output is **opt-in and starts unarmed every time**. It has been tested 
 2. On the review page, tick **Power, wiring and brightness ceiling checked**, then **Arm output**. The status line shows **ARMED → address**, and *(loopback rehearsal)* for 127.x addresses.
 3. **Disarm** (or Stop output) sends a blackout. Output also disarms itself when the review window closes, when another window takes over, when no frame reaches it for 10 seconds, and when the player stops. The kiosk never shows any of this.
 4. A successful send is not proof of delivery: confirm by looking at the strip.
+
+## Packages from interactive (3D) campaigns
+
+Campaigns with real 3D products and viewer variants (M6) still export ordinary packages: the same four files, with the 3D motion already rendered into `video.mp4`. Install and play them exactly like any other package. The player needs no GPU features, model files or project sources, and it never shows the Studio's viewer simulation. Live interactive playback is a later milestone (M7) and is not part of this player.

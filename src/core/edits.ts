@@ -68,11 +68,17 @@ export function upsertAsset(docs: SourceDocuments, asset: Json): SourceDocuments
   return updateCampaign(docs, { assets: next })
 }
 
-/** Drop registry entries that no element references (keeps built-in set, product and dust if used). */
+/**
+ * Drop registry entries nothing references: no element, no interaction variant
+ * (v2), and no model's still fallback. Keeps built-in set, product and dust if used.
+ */
 export function pruneUnusedAssets(docs: SourceDocuments): SourceDocuments {
   const used = new Set(elements(docs).map((el) => el.assetId).filter((v): v is string => typeof v === 'string'))
   const campaign = obj(docs.campaign)
+  const interaction = obj(campaign.interaction)
+  for (const v of Array.isArray(interaction.variants) ? (interaction.variants as Json[]) : []) if (typeof v.assetId === 'string') used.add(v.assetId)
   const list = Array.isArray(campaign.assets) ? (campaign.assets as Json[]) : []
+  for (const a of list) if (used.has(String(a.id)) && typeof a.fallbackAssetId === 'string') used.add(a.fallbackAssetId)
   const next = list.filter((a) => used.has(String(a.id)))
   return next.length === list.length ? docs : updateCampaign(docs, { assets: next })
 }

@@ -111,8 +111,44 @@ The result is a **flattened** project. Its layers cannot be separated, so the pr
 
 ## Previewing a viewer (interaction preview)
 
-**Viewer** in the bar above the display simulates a person in front of the screen, for planning a later camera-driven edition. Pause on a frame (AUREL: frame 120), then move **x** (left ↔ right) and **near** (distance).
+**Simulate viewer** in the bar above the display (see *Simulating a viewer* below) simulates a person in front of the screen, for planning a later camera-driven edition. Pause on a frame (AUREL: frame 120), then move **x** (left ↔ right) and **near** (distance).
 
 - The far backdrop shifts slightly against the viewer, the front dust moves more than the back dust, and the glint slides within the bottle's outline. The product, its shadow, the plinth and all text stay fixed, and the backdrop never moves far enough to show an edge.
 - Coming nearer raises the wall light gently (at most +35 %; device brightness caps still apply).
 - **Reset** (next to the sliders) returns exactly to the authored frame. The viewer is preview-only: it is never saved, never marks the project as changed, never appears in the clean screen and never reaches an export.
+
+## Simulating a viewer (M6)
+
+**Simulate viewer** (above the display) starts a simulated visitor. Focus moves to the stage, and a panel with a live readout appears above the Inspector. Time stays frozen while you work: pause on a frame (AUREL: 120) first.
+
+- **Over the screen**: move the pointer for position; use the wheel to come nearer or step back; drag sideways quickly (at least a quarter of the width within 0.6 s) to swipe.
+- **Keys, while the stage has focus**:
+
+  | Key | Action |
+  | --- | --- |
+  | A / D | move left / right |
+  | W / S | move up / down |
+  | + / − | nearer / farther |
+  | P | visitor present or absent |
+  | G | one or two visitors |
+  | Q / E | swipe left / right |
+  | H | raise a hand (one shimmer) |
+  | R | reset |
+
+  Space, the arrows and Home keep their transport meaning, and typing in a field never moves the visitor.
+- **Buttons**: the panel has the same actions plus **Leave**, so moving to a side panel never ends the demonstration.
+- **Near**: crossing 0.65 reveals the call to action; you stay near until 0.45.
+- **Gestures**: a swipe or raise only counts when the visitor was already near. With two visitors the product is centred and gestures are ignored. **Reset** returns exactly to the authored frame.
+- **Replay trace…** loads a recorded trace (JSON) and steps through it with its own times. The table shows the state after each row.
+
+The simulation is never saved and never reaches an export.
+
+## Interactive campaigns with 3D products (M6)
+
+**Projects → New interactive campaign** takes an interaction binding (for example `PostM5/examples/interaction.json`) and one GLB per variant (`aurel-gold.glb`, `aurel-blue.glb`). Each model is checked, hashed and copied into the project with a neutral still for computers without 3D. The original files are not needed afterwards. The hero becomes a 3D subject. Gold and Blue become variants: each switches the model, palette, headline, CTA and light colors together.
+
+- **Select the hero** to see the model facts and its still fallback. You can set the initial orientation, the turn range (±24° by default) and the authored turn (−6° → +6°), replace the model, or reset the transform.
+- **Campaign settings → Variants** shows each variant. **Make default** chooses the one that exports and the neutral preview show; it counts as an edit until you save.
+- **Exports** are ordinary packages (video, lighting, poster) that include the real 3D motion of the saved default. They play in any existing player.
+- **Model policy**: GLB 2.0, self-contained, static meshes with normals, opaque or cut-out materials, at most 10 MB and 100,000 triangles. Files that break it are refused with the reason. Without WebGL the preview shows the still with a notice, and exporting needs WebGL.
+- **Existing 2D projects** stay version 1. Use **Save as interactive copy** in campaign settings to start using these features on a copy.

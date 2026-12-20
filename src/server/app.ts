@@ -255,6 +255,12 @@ export function createApp(options: AppOptions): Hono {
             return ''
           }
         }
+        // A GLB is recognised by its own magic bytes, never by a name or declared type.
+        const glb = bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46
+        if (glb || c.req.header('content-type') === 'model/gltf-binary') {
+          const model = await ws.importModel(c.req.param('id'), bytes, { credit: decode(c.req.header('x-asset-credit')), originalName: decode(c.req.header('x-file-name')) })
+          return c.json(model, 201)
+        }
         const result = await ws.importAsset(c.req.param('id'), bytes, {
           declaredType: c.req.header('content-type') ?? null,
           credit: decode(c.req.header('x-asset-credit')),
@@ -270,7 +276,7 @@ export function createApp(options: AppOptions): Hono {
       const path = await ws.assetPath(c.req.param('id'), `assets/${c.req.param('file')}`)
       if (!path) return c.json({ error: 'Asset not found' }, 404)
       const ext = path.split('.').pop()
-      const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'mp4' ? 'video/mp4' : 'image/jpeg'
+      const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'mp4' ? 'video/mp4' : ext === 'glb' ? 'model/gltf-binary' : 'image/jpeg'
       // Assets are immutable (new upload = new name); videos need byte ranges for seeking.
       return fileResponse(path, c.req.raw, type, 'private, max-age=31536000, immutable')
     })

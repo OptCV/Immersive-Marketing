@@ -38,6 +38,15 @@ describe('module boundaries', () => {
     }
   })
 
+  test('only the 3D adapter imports three.js (lazy-loaded by Studio and capture, never by core, render, server or player)', () => {
+    for (const file of files(SRC)) {
+      const usesThree = imports(file).some((spec) => spec === 'three' || spec.startsWith('three/'))
+      if (usesThree) expect(file.replaceAll('\\', '/')).toMatch(/src\/render3d\//)
+      const text = readFileSync(file, 'utf8')
+      if (/render3d\/three-models/.test(text) && !file.replaceAll('\\', '/').includes('/render3d/')) expect(text).toMatch(/import\('\.\.\/render3d\/three-models\.ts'\)|import type/)
+    }
+  })
+
   test('no source file references remote resources or device APIs', () => {
     for (const file of files(SRC)) {
       const text = readFileSync(file, 'utf8')

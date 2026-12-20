@@ -1122,3 +1122,220 @@ select,
 .viewer-slider input {
   width: 52px;
 }
+
+/* ---------- Viewer simulator (T13) ---------- */
+.stage-scroll.is-simulating {
+  outline: none;
+}
+.stage-scroll.is-simulating:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.stage-scroll.is-simulating .ad-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+.simulator {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  padding: 10px;
+  margin-bottom: 12px;
+  display: grid;
+  gap: 8px;
+}
+.simulator header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.simulator h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.sim-readout {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 8px;
+  margin: 0;
+}
+.sim-readout div {
+  min-width: 0;
+}
+.sim-readout dt {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sim-readout dd {
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sim-buttons,
+.sim-replay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.simulator .viewer-slider input {
+  width: 100%;
+}
+.simulator .viewer-slider {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+}
+.simulator .hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.file-button {
+  position: relative;
+  overflow: hidden;
+}
+.file-button input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sim-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sim-table th,
+.sim-table td {
+  text-align: left;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.sim-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 120px;
+  overflow: auto;
+  font-size: 11px;
+}
+.sim-events li.rejected {
+  color: var(--muted);
+}
+.sim-events li.accepted {
+  color: #b8e3b0;
+}
+
+/* ---------- 3D model and variants (T14/T15) ---------- */
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.model-artwork,
+.variants {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.model-artwork h4,
+.variants h4 {
+  margin: 0;
+}
+.model-artwork .facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+.model-artwork .facts dt {
+  color: var(--muted);
+}
+.model-artwork .facts dd {
+  margin: 0;
+}
+.still-preview {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.still-preview img {
+  width: 56px;
+  height: auto;
+  background: repeating-conic-gradient(#2a2b31 0% 25%, #1f2025 0% 50%) 0 0 / 10px 10px;
+  border-radius: 4px;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.variant-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.variant-list li {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.variant-list .swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+}
+.variant-list li.is-default strong {
+  color: var(--accent);
+}
+p.warn {
+  color: #f2c879;
+  font-size: 12px;
+  margin: 0;
+}
+p.ok {
+  color: #b8e3b0;
+  font-size: 12px;
+  margin: 0;
+}
+/* Keep the simulator inside the Inspector width: wrap the header, scroll the replay table. */
+.simulator {
+  min-width: 0;
+  overflow: hidden;
+}
+.simulator header {
+  flex-wrap: wrap;
+}
+.simulator .table-scroll {
+  overflow-x: auto;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.sim-table th,
+.sim-table td {
+  padding: 2px 3px;
+  white-space: nowrap;
+}

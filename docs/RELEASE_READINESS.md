@@ -52,3 +52,21 @@ A clean copy of the Git-visible files, in a folder whose path contains spaces, p
 ## Outstanding field checklist (F01)
 
 Follow [TESTING.md › Field pilot F01](TESTING.md#field-pilot-f01) with separate authorization: installer power check, dim start, corner identification, slow sweep, stop control, right-edge timing measurement and offset, controller loss and recovery, internet loss, player restart, power restoration, a full business day, and a dated installation record. Treat every result as installation-specific.
+
+## Addendum · M6 (2026-12-20)
+
+**Verified in software:**
+- The viewer simulator (mouse, wheel, drag, keyboard, replay) runs on one pure reducer that reproduces the kit's 18 reference states.
+- GLB import is checked and hashed, and the original is kept.
+- Real 3D products render in the subject slot, in preview and in export; two separate captures were byte-identical on this workstation.
+- Gold and Blue variants switch as one validated update, and an explicitly saved default is what exports.
+- Exports are ordinary v1 packages that the unchanged v1 player plays.
+- Without WebGL the preview shows a still fallback; capture refuses to substitute it.
+- Evidence: STATUS.md (T12–T15) and `proofs/m6/`.
+
+**Not verified:**
+- 3D output on other GPUs or browsers.
+- GPU memory, and long-run frame-time percentiles on a display PC (M7).
+- A designer review of the interaction values and the product light rig.
+- The Khronos validator run on new production assets.
+- Everything physical (F01) and any camera (M8, not started).

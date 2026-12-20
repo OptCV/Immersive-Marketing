@@ -75,6 +75,16 @@ Both [warm](../examples/briefs/golden-hour.json) and [cool](../examples/briefs/b
 
 Validate structure with Zod at every import boundary. Derive TypeScript types. Then validate cross-file semantics. Check resource limits, finite numbers, duplicate IDs, unresolved colors or bindings, cycles, marker positions, bounds, alpha expectations, decoded dimensions, timing and file containment. Return a precise error such as “scene.json · reflection · subjectId refers to missing element hero”. Use warnings for issues a designer can intentionally accept. Block invalid or unsafe inputs.
 
+## Interactive source v2 (M6)
+
+Source version **2.0.0** (D36) adds the following. A 1.x source that uses any of it is refused; convert with **Save as interactive copy**, which works on a copy.
+
+- **Model asset**: `{ id, path: "assets/<name>.glb", mediaType: "model/gltf-binary", credit, sha256, bytes, triangles, bounds: { min: [x,y,z], max: [x,y,z] } (meters, Y up, front +Z), fallbackAssetId? }`. It is written by the local importer only (D39). The bytes resolve by path inside the project, never by URL.
+- **`model3d` element**: a subject drawn from a model asset. It keeps the subject's stable id, anchor, `position`, `box` (`fit: "contain"`), z, visibility and dependants (shadow, glint, trail). Optional fields are `yaw` (initial orientation, degrees), `yawLimitDeg` (0–45, default 24), `mount` (`base-center`, `+Z`, `+Y`) and a `tracks.yaw` authored turn. The final yaw is the authored yaw plus the viewer yaw, clamped to ±yawLimitDeg. Framing is fixed to the largest silhouette over that range.
+- **`campaign.interaction`**: `rules` (`enterNear`, `exitNear`, `swipeCooldownMs`, `raiseCooldownMs`, `flareDurationMs`, `fullYawDeg`, `parallaxWidth`, `dustWidth`, `peakLedMix`, `resetVariantOnLeave`), `subjectId`, `reveal` (element ids shown while near), `defaultVariant` (the explicitly saved variant that exports render) and `variants[]`. Each variant has `{ key, name, tint, assetId, palette?, text?: { elementId: copy }, cueColors?: { cueId: hex }, baseColor? }`.
+
+A v2 source still compiles to an ordinary **v1 package** below: the export renders the saved default variant with no viewer input.
+
 ## Compiled playback v1
 
 A published directory contains exactly `manifest.json`, `video.mp4`, `lighting.rgb` and `poster.webp`. A separate proof directory holds the annotated contact sheet and any diagnostics. A player installation must not require campaign sources or FFmpeg for normal playback. Give each export its own package ID even if the same source revision is compiled with different lighting modes.

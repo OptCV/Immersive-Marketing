@@ -69,7 +69,7 @@ export async function runM5(opts: M5Options): Promise<CheckResult[]> {
     const sourceBefore = await page.evaluate(async () => JSON.stringify((await (await fetch('/api/reference/aurel')).json()).documents))
     const base = await pixels(page)
     const wallBase = await rightWall(page)
-    await page.getByRole('button', { name: 'Viewer', exact: true }).click()
+    await page.getByRole('button', { name: 'Simulate viewer', exact: true }).click()
     await settle(page)
     check('a centred viewer leaves the frame byte-identical', (await pixels(page)).hash === base.hash)
 
@@ -122,7 +122,9 @@ export async function runM5(opts: M5Options): Promise<CheckResult[]> {
       return data
     }
     await cleanSnapshot()
-    await page.getByRole('button', { name: 'Viewer', exact: true }).click()
+    // Reset clears the session but keeps the simulator on (M6); switch it on only if needed.
+    const toggle = page.getByRole('button', { name: 'Simulate viewer', exact: true })
+    if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
     await setRange('Viewer position', 0)
     await setRange('Viewer proximity', 1)
     const cmp = await cleanSnapshot()

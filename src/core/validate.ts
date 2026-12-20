@@ -10,7 +10,7 @@ import {
   MAX_ZONES,
   ROLES,
   SOURCE_FORMAT,
-  SUPPORTED_SOURCE_MAJOR,
+  SUPPORTED_SOURCE_MAJORS,
   VISUAL_ROLES,
   campaignSchema,
   cueEnvelopeSchema,
@@ -18,6 +18,8 @@ import {
   elementSchemas,
   fileAssetSchema,
   generatorAssetSchemas,
+  isModelAsset,
+  modelAssetSchema,
   sceneEnvelopeSchema,
   type AnimatableProperty,
   type AssetDefinition,
@@ -69,6 +71,8 @@ export type ValidatedProject = {
   /** Cues in application order: priority ascending, then id. */
   readonly lighting: CueDocument
   readonly warnings: readonly Issue[]
+  /** Source major version (1 or 2). */
+  readonly major: number
 }
 
 export type LoadResult =
@@ -134,12 +138,17 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     c.error('campaign.json', undefined, 'format', `must be '${SOURCE_FORMAT}'`)
     return fail()
   }
+  let major = 1
   if (typeof rawCampaign.version === 'string') {
-    const major = Number(rawCampaign.version.split('.')[0])
-    if (Number.isInteger(major) && major !== SUPPORTED_SOURCE_MAJOR) {
-      c.error('campaign.json', undefined, 'version', `has unsupported major version ${major}; this build reads ${SUPPORTED_SOURCE_MAJOR}.x`)
+    major = Number(rawCampaign.version.split('.')[0])
+    if (Number.isInteger(major) && !(SUPPORTED_SOURCE_MAJORS as readonly number[]).includes(major)) {
+      c.error('campaign.json', undefined, 'version', `has unsupported major version ${major}; this build reads ${SUPPORTED_SOURCE_MAJORS.map((m) => `${m}.x`).join(' and ')}`)
       return fail()
     }
+  }
+  /** v2-only features in a 1.x file are errors: an old reader must never meet them (D36). */
+  const needsV2 = (file: SourceFile, element: string | undefined, field: string, what: string) => {
+    if (major < 2) c.error(file, element, field, `uses ${what}, which needs source version 2.0.0 (use “Save as interactive copy”)`)
   }
   const campaignParsed = campaignSchema.safeParse(rawCampaign)
   if (!campaignParsed.success) {
@@ -148,6 +157,7 @@ export function loadProject(docs: SourceDocuments): LoadResult {
   }
   const campaign = campaignParsed.data
   const { frameCount } = campaign
+  if (campaign.interaction) needsV2('campaign.json', undefined, 'interaction', 'viewer interaction variants')
 
   if (campaign.kind === 'flattened' && !campaign.video) c.error('campaign.json', undefined, 'video', 'is required for a flattened source')
   if (campaign.kind === 'layered' && campaign.video) c.error('campaign.json', undefined, 'video', 'is only allowed on flattened sources')
@@ -177,6 +187,16 @@ export function loadProject(docs: SourceDocuments): LoadResult {
       const result = schema.safeParse(raw)
       if (!result.success) return c.zod('campaign.json', assetLabel, result.error)
       parsed = result.data
+    } else if ('path' in raw && raw.mediaType === 'model/gltf-binary') {
+      const result = modelAssetSchema.safeParse(raw)
+      if (!result.success) return c.zod('campaign.json', assetLabel, result.error)
+      const problem = relativePathProblem(result.data.path)
+      if (problem) return c.error('campaign.json', assetLabel, 'path', describePathProblem(problem))
+      if (!result.data.path.toLowerCase().endsWith('.glb')) return c.error('campaign.json', assetLabel, 'path', 'must name a .glb file')
+      const [lo, hi] = [result.data.bounds.min, result.data.bounds.max]
+      if (!(hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2])) return c.error('campaign.json', assetLabel, 'bounds', 'must have max greater than min on every axis')
+      needsV2('campaign.json', assetLabel, 'mediaType', 'a 3D model asset')
+      parsed = result.data
     } else if ('path' in raw) {
       const result = fileAssetSchema.safeParse(raw)
       if (!result.success) return c.zod('campaign.json', assetLabel, result.error)
@@ -190,6 +210,13 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     if (assets[parsed.id]) c.error('campaign.json', parsed.id, 'id', 'is a duplicate asset id')
     else assets[parsed.id] = parsed
   })
+
+  for (const asset of Object.values(assets)) {
+    if (!isModelAsset(asset) || asset.fallbackAssetId === undefined) continue
+    const still = assets[asset.fallbackAssetId]
+    if (!still || !('path' in still) || isModelAsset(still) || !still.mediaType.startsWith('image/'))
+      c.error('campaign.json', asset.id, 'fallbackAssetId', `must refer to a project-local image, not ${asset.fallbackAssetId}`)
+  }
 
   // ---- scene
   const sceneEnvelope = sceneEnvelopeSchema.safeParse(docs.scene)
@@ -228,6 +255,18 @@ export function loadProject(docs: SourceDocuments): LoadResult {
   const palette = campaign.palette
   const resolved: ResolvedElement[] = []
   for (const el of Object.values(byId)) {
+    if (el.kind === 'model3d') {
+      needsV2('scene.json', el.id, 'kind', 'a 3D model subject')
+      const asset = assets[el.assetId]
+      if (!asset) c.error('scene.json', el.id, 'assetId', `refers to missing asset ${el.assetId}`)
+      else if (!isModelAsset(asset)) c.error('scene.json', el.id, 'assetId', 'must refer to a 3D model asset (model/gltf-binary)')
+      if (el.role !== 'subject') c.error('scene.json', el.id, 'role', 'must be subject: a 3D model is a way to draw the subject, not a role')
+    }
+    if (el.tracks?.yaw) {
+      needsV2('scene.json', el.id, 'tracks.yaw', 'an authored turn')
+      if (el.kind !== 'model3d') c.error('scene.json', el.id, 'tracks.yaw', 'only applies to 3D model subjects')
+    }
+    if (el.kind === 'asset' && isModelAsset(assets[el.assetId])) c.error('scene.json', el.id, 'assetId', 'refers to a 3D model; use kind model3d for a 3D subject')
     if (el.kind === 'asset') {
       const asset = assets[el.assetId]
       if (!asset) c.error('scene.json', el.id, 'assetId', `refers to missing asset ${el.assetId}`)
@@ -290,8 +329,34 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     if ((el.kind === 'shadow' || el.kind === 'glint' || el.kind === 'trail') && byId[el.subjectId]) {
       const subject = byId[el.subjectId]!
       if (subject.role !== 'subject') c.error('scene.json', el.id, 'subjectId', `must refer to a subject element, but ${subject.id} is ${subject.role}`)
-      else if (subject.kind !== 'asset') c.error('scene.json', el.id, 'subjectId', `must refer to an artwork subject, but ${subject.id} is ${subject.kind}`)
+      else if (subject.kind !== 'asset' && subject.kind !== 'model3d') c.error('scene.json', el.id, 'subjectId', `must refer to an artwork subject, but ${subject.id} is ${subject.kind}`)
     }
+  }
+
+  // ---- interaction (v2)
+  if (campaign.interaction) {
+    const ia = campaign.interaction
+    const subject = byId[ia.subjectId]
+    if (!subject) c.error('campaign.json', undefined, 'interaction.subjectId', `refers to missing element ${ia.subjectId}`)
+    else if (subject.role !== 'subject' || (subject.kind !== 'asset' && subject.kind !== 'model3d'))
+      c.error('campaign.json', undefined, 'interaction.subjectId', `must refer to a subject artwork element, but ${subject.id} is ${subject.role} ${subject.kind}`)
+    if (ia.rules.exitNear > ia.rules.enterNear) c.error('campaign.json', undefined, 'interaction.rules.exitNear', 'must not exceed enterNear (hysteresis)')
+    for (const r of ia.reveal) if (!byId[r]) c.error('campaign.json', undefined, 'interaction.reveal', `refers to missing element ${r}`)
+    const keys = new Set<string>()
+    ia.variants.forEach((v, i) => {
+      const field = `interaction.variants[${i}]`
+      if (keys.has(v.key)) c.error('campaign.json', v.key, `${field}.key`, 'is a duplicate variant key')
+      keys.add(v.key)
+      const asset = assets[v.assetId]
+      if (!asset) c.error('campaign.json', v.key, `${field}.assetId`, `refers to missing asset ${v.assetId}`)
+      else if (subject && subject.kind === 'model3d' && !isModelAsset(asset)) c.error('campaign.json', v.key, `${field}.assetId`, 'must be a 3D model for a 3D subject')
+      else if (subject && subject.kind === 'asset' && isModelAsset(asset)) c.error('campaign.json', v.key, `${field}.assetId`, 'must be 2D artwork for a 2D subject')
+      for (const id of Object.keys(v.text ?? {})) {
+        const el = byId[id]
+        if (!el || el.kind !== 'text') c.error('campaign.json', v.key, `${field}.text.${id}`, 'must name a text element')
+      }
+    })
+    if (!keys.has(ia.defaultVariant)) c.error('campaign.json', undefined, 'interaction.defaultVariant', `is not one of the variants: ${ia.defaultVariant}`)
   }
 
   // ---- flattened video sources
@@ -348,6 +413,8 @@ export function loadProject(docs: SourceDocuments): LoadResult {
       }
       cues.push(cue)
     })
+    for (const v of campaign.interaction?.variants ?? [])
+      for (const id of Object.keys(v.cueColors ?? {})) if (!cueIds.has(id)) c.error('campaign.json', v.key, `interaction.variants.${v.key}.cueColors.${id}`, 'must name a cue')
     cues.sort((a, b) => a.priority - b.priority || compareIds(a.id, b.id))
     lighting = { ...env, cues }
   }
@@ -369,6 +436,7 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     elementsById,
     lighting,
     warnings: c.warnings,
+    major,
   }
   return { ok: true, project, warnings: c.warnings }
 }

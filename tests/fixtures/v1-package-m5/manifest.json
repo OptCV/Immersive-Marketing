@@ -1,0 +1,66 @@
+{
+  "format": "immersive-ad",
+  "version": "1.0.0",
+  "mode": "prerendered",
+  "packageId": "mini-aurel-r1-hybrid-20261220-173053-8aac",
+  "sourceId": "mini-aurel",
+  "sourceRevision": 1,
+  "sourceKind": "layered",
+  "title": "Mini AUREL · regression fixture",
+  "builderVersion": "immersive-studio 0.1.0; renderer a6caf6ffa00b75b8; msedge 159.0.4402.72; ffmpeg 9.1-full_build-www.gyan.dev; draft",
+  "builtAt": "2026-12-20T17:30:53.106Z",
+  "video": {
+    "path": "video.mp4",
+    "codec": "h264",
+    "width": 216,
+    "height": 384,
+    "fps": 30,
+    "frameCount": 30,
+    "loop": true,
+    "firstPts": 0,
+    "pixelFormat": "yuv420p",
+    "audio": "none",
+    "color": {
+      "matrix": "bt709",
+      "primaries": "bt709",
+      "transfer": "bt709",
+      "range": "limited"
+    }
+  },
+  "lighting": {
+    "path": "lighting.rgb",
+    "mode": "hybrid",
+    "encoding": "rgb8",
+    "order": "frame-major",
+    "traversal": "clockwise-from-top-left",
+    "edges": [
+      6,
+      10,
+      6,
+      10
+    ],
+    "frames": 30,
+    "zonesPerFrame": 32
+  },
+  "poster": {
+    "path": "poster.webp",
+    "frame": 21
+  },
+  "files": [
+    {
+      "path": "video.mp4",
+      "bytes": 31799,
+      "sha256": "59a047a8244efe9c43aa576d9a0055d65220f89c01ec07ef69524734790c8bb1"
+    },
+    {
+      "path": "lighting.rgb",
+      "bytes": 2880,
+      "sha256": "b20c7a619ebabd5234f455914447304fab54b7a28d290f97910d04ce76665157"
+    },
+    {
+      "path": "poster.webp",
+      "bytes": 6818,
+      "sha256": "053de924570509f5b311e4d2f757a2291bf130e85f1da065ed3fbae6bebeed74"
+    }
+  ]
+}

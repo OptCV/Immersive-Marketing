@@ -2,7 +2,7 @@
 // workspace, and prints the results as one line prefixed with RESULTS.
 // Isolation per walkthrough avoids state that builds up in one long-lived
 // process launching many browsers and child processes (see D31).
-//   bun tests/e2e/run.ts <m1|m2|m3|m4|m5> '<json options>'
+//   bun tests/e2e/run.ts <m1|m2|m3|m4|m5|m6> '<json options>'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { runWalkthrough, type CheckResult } from './walkthrough.ts'
@@ -10,6 +10,7 @@ import { runM2 } from './m2.ts'
 import { runM3 } from './m3.ts'
 import { runM4 } from './m4.ts'
 import { runM5 } from './m5.ts'
+import { runM6 } from './m6.ts'
 
 type Opts = { channel: 'msedge' | 'chrome'; port: number; proofDir: string; tmpDir: string; headed?: boolean }
 const ROOT = resolve(import.meta.dir, '../..')
@@ -60,6 +61,7 @@ try {
       })
     else if (name === 'm3') results = await runM3({ ...common, workspaceDir, tmpDir: workspaceDir })
     else if (name === 'm5') results = await runM5(common)
+    else if (name === 'm6') results = await runM6({ ...common, workspaceDir, tmpDir: opts.tmpDir, playerPort: opts.port + 40 })
     else throw new Error(`unknown walkthrough ${name}`)
   }
 } catch (error) {

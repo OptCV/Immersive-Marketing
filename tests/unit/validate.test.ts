@@ -117,7 +117,7 @@ describe('rejections name the file, element and field', () => {
   })
 
   test('unknown major version', () => {
-    expect(errorsOf((d) => (d.campaign.version = '2.0.0'))).toEqual(['campaign.json · version has unsupported major version 2; this build reads 1.x'])
+    expect(errorsOf((d) => (d.campaign.version = '3.0.0'))).toEqual(['campaign.json · version has unsupported major version 3; this build reads 1.x and 2.x'])
   })
 
   test('unknown generator is never dispatched', () => {

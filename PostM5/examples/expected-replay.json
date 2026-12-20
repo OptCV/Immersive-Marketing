@@ -1,0 +1,20 @@
+[
+  {"seq":0,"state":"idle","variant":"gold","yawDeg":0,"changed":false,"flare":false,"swaps":0},
+  {"seq":1,"state":"present","variant":"gold","yawDeg":0,"changed":false,"flare":false,"swaps":0},
+  {"seq":2,"state":"near","variant":"gold","yawDeg":-9,"changed":false,"flare":false,"swaps":0},
+  {"seq":3,"state":"near","variant":"gold","yawDeg":9,"changed":false,"flare":false,"swaps":0},
+  {"seq":4,"state":"near","variant":"blue","yawDeg":9,"changed":true,"flare":false,"swaps":1},
+  {"seq":5,"state":"near","variant":"blue","yawDeg":9,"changed":false,"flare":false,"swaps":1},
+  {"seq":6,"state":"near","variant":"blue","yawDeg":3.6,"changed":false,"flare":true,"swaps":1},
+  {"seq":7,"state":"near","variant":"blue","yawDeg":1.8,"changed":false,"flare":true,"swaps":1},
+  {"seq":8,"state":"present","variant":"blue","yawDeg":0,"changed":false,"flare":false,"swaps":1},
+  {"seq":9,"state":"group","variant":"blue","yawDeg":0,"changed":false,"flare":false,"swaps":1},
+  {"seq":10,"state":"near","variant":"blue","yawDeg":3.6,"changed":false,"flare":false,"swaps":1},
+  {"seq":11,"state":"near","variant":"blue","yawDeg":-1.8,"changed":false,"flare":false,"swaps":1},
+  {"seq":12,"state":"near","variant":"gold","yawDeg":-1.8,"changed":true,"flare":false,"swaps":2},
+  {"seq":13,"state":"near","variant":"gold","yawDeg":-10.8,"changed":false,"flare":false,"swaps":2},
+  {"seq":14,"state":"near","variant":"blue","yawDeg":0,"changed":true,"flare":false,"swaps":3},
+  {"seq":15,"state":"idle","variant":"gold","yawDeg":0,"changed":false,"flare":false,"swaps":3},
+  {"seq":16,"state":"present","variant":"gold","yawDeg":0,"changed":false,"flare":false,"swaps":3},
+  {"seq":17,"state":"idle","variant":"gold","yawDeg":0,"changed":false,"flare":false,"swaps":0}
+]

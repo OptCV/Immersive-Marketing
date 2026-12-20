@@ -9,11 +9,13 @@ import type { Cue } from '../../core/schema.ts'
 import { formatTimecode } from '../../core/time.ts'
 import { cueSpan, cueState } from '../../lighting/cues.ts'
 import type { ResolvedElement, SourceDocuments, ValidatedProject } from '../../core/validate.ts'
-import { applyEdit, createFromReference, openProject, resetMarker, setMarkerExperiment, uploadImage } from '../api.ts'
+import { applyEdit, createFromReference, openProject, resetMarker, saveAsInteractiveCopy, setMarkerExperiment, uploadImage } from '../api.ts'
 import { playback } from '../playback.ts'
 import { ROLE_INFO } from '../roles.ts'
 import { actions, useStudio } from '../store.ts'
 import { CheckField, ColorField, NumberField, SelectField, TextField } from './fields.tsx'
+import { SimulatorPanel } from './SimulatorPanel.tsx'
+import { ModelArtwork, VariantsSection } from './ModelInspector.tsx'
 
 const fmt = (n: number, digits = 3) => (Number.isInteger(n) ? String(n) : n.toFixed(digits))
 const vec = (v: readonly number[] | undefined, fallback: string) => (v ? `[${v.map((n) => fmt(n)).join(', ')}]` : fallback)
@@ -58,6 +60,7 @@ export function Inspector() {
         </p>
       )}
       <div className="inspector-body">
+        <SimulatorPanel />
         {selection.kind === 'project' && <ProjectInfo project={project} />}
         {selection.kind === 'role' && <RoleInfo project={project} role={selection.role} />}
         {selection.kind === 'element' && project.elementsById[selection.id] && <ElementInfo project={project} el={project.elementsById[selection.id]!} />}
@@ -147,6 +150,16 @@ function ProjectInfo({ project }: { project: ValidatedProject }) {
         Object.entries(c.palette).map(([slot, color]) => (
           <ColorField key={slot} label={`Palette ${slot}`} value={color} onCommit={(hex) => applyEdit((d) => setPaletteColor(d, slot, hex), `Palette ${slot} changed`)} />
         ))
+      )}
+      <VariantsSection project={project} />
+      {!readOnly && project.major < 2 && (
+        <p className="muted small">
+          Source version {String((project.source.campaign as { version?: string }).version)} ·{' '}
+          <button type="button" className="link-button" onClick={() => void saveAsInteractiveCopy()}>
+            Save as interactive copy
+          </button>{' '}
+          to use 3D products and viewer variants (the original stays unchanged).
+        </p>
       )}
       {allWarnings.length > 0 && (
         <>
@@ -268,7 +281,7 @@ function ElementInfo({ project, el }: { project: ValidatedProject; el: ResolvedE
             {el.kind === 'asset' && el.plane && ` · ${el.plane} plane`}
           </Field>
         )}
-        {asset && 'path' in asset && (
+        {asset && 'path' in asset && 'width' in asset && (
           <Field label="Artwork">
             <span className="mono">{asset.path}</span> · {asset.width} × {asset.height} · {asset.credit}
           </Field>
@@ -296,13 +309,13 @@ function ElementInfo({ project, el }: { project: ValidatedProject; el: ResolvedE
               <NumberField label="Release frames" value={el.releaseFrames} min={1} max={180} step={1} integer onCommit={(releaseFrames) => setEl(el.id, { releaseFrames }, 'Trail release changed')} />
             </>
           )}
-          {(el.kind === 'asset' || el.kind === 'text') && (
+          {(el.kind === 'asset' || el.kind === 'text' || el.kind === 'model3d') && (
             <>
               <NumberField label="Position x" value={px} min={-0.5} max={1.5} step={0.005} onCommit={(x) => setEl(el.id, { position: [x, py] }, `${el.id} moved`)} />
               <NumberField label="Position y" value={py} min={-0.5} max={1.5} step={0.005} onCommit={(y) => setEl(el.id, { position: [px, y] }, `${el.id} moved`)} />
             </>
           )}
-          {el.kind === 'asset' && el.role === 'subject' && (
+          {(el.kind === 'asset' || el.kind === 'model3d') && el.role === 'subject' && (
             <>
               <NumberField label="Anchor x" value={ax} min={0} max={1} step={0.01} onCommit={(x) => setEl(el.id, { anchor: [x, ay] }, 'Anchor changed')} />
               <NumberField label="Anchor y" value={ay} min={0} max={1} step={0.01} onCommit={(y) => setEl(el.id, { anchor: [ax, y] }, 'Anchor changed')} />
@@ -320,6 +333,7 @@ function ElementInfo({ project, el }: { project: ValidatedProject; el: ResolvedE
           <NumberField label="Draw order (z)" value={el.z} min={-10000} max={10000} step={1} onCommit={(z) => setEl(el.id, { z }, `${el.id} draw order changed`)} />
           <CheckField label="In saved output" checked={el.visible} onCommit={(visible) => setEl(el.id, { visible }, `${el.id} ${visible ? 'shown' : 'hidden'} in output`)} />
           {el.role === 'subject' && el.kind === 'asset' && <ProductArtwork el={el} project={project} />}
+          {el.kind === 'model3d' && <ModelArtwork el={el} project={project} />}
           <button
             type="button"
             className="button"

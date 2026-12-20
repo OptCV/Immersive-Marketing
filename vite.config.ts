@@ -12,6 +12,8 @@ export default defineConfig({
     outDir: '../../dist',
     emptyOutDir: true,
     sourcemap: true,
+    // The lazily loaded 3D chunk (three.js, ~620 kB) is fetched only for 3D projects (D38).
+    chunkSizeWarningLimit: 700,
     // Two pages: the Studio and the builder's capture page (same renderer, no editor).
     rollupOptions: {
       input: { index: resolve(import.meta.dirname, 'src/studio/index.html'), capture: resolve(import.meta.dirname, 'src/studio/capture.html'), player: resolve(import.meta.dirname, 'src/studio/player.html') },

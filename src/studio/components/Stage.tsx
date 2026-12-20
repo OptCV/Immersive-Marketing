@@ -2,11 +2,15 @@
 // Drawing is driven by store subscriptions, not React renders.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { evaluateScene, type Rect } from '../../core/evaluate.ts'
+import { variantProject } from '../../core/variants.ts'
+import type { ValidatedProject } from '../../core/validate.ts'
 import { SceneRenderer } from '../../render/renderer.ts'
 import { drawWall } from '../../render/wall.ts'
 import { sampleAmbient } from '../../lighting/ambient.ts'
 import { evaluateCinematicLinear, linearToRgb8 } from '../../lighting/cues.ts'
 import { imageCache } from '../images.ts'
+import { modelSource } from '../models.ts'
+import { classifySwipe, handleSimulatorKey, previewVariantKey, simulator } from '../simulator.ts'
 import { store, useStudio, type StudioState } from '../store.ts'
 
 type Layout = { cssW: number; cssH: number; screen: Rect; bezel: number; dpr: number }
@@ -32,7 +36,21 @@ function computeLayout(availW: number, availH: number, canvasW: number, canvasH:
   return { cssW: availW, cssH: availH, screen: { x: (availW - w) / 2, y: (availH - h) / 2, w, h }, bezel, dpr }
 }
 
-const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady', 'assetsVersion', 'viewer']
+const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady', 'assetsVersion', 'viewer', 'simulation']
+
+/**
+ * The project the preview draws: the simulated variant, else the saved default.
+ * A variant that fails validation never replaces the last complete one.
+ */
+const lastGood = new WeakMap<ValidatedProject, ValidatedProject>()
+export function previewProject(project: ValidatedProject, key: string | undefined): ValidatedProject {
+  const v = variantProject(project, key)
+  if (v) {
+    lastGood.set(project, v)
+    return v
+  }
+  return lastGood.get(project) ?? project
+}
 
 export function Stage() {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -42,6 +60,7 @@ export function Stage() {
   const project = useStudio((s) => s.project)
   const lightOn = useStudio((s) => !s.inspection.hiddenRoles.includes('environmentalLighting') && (s.inspection.soloRoles.length + s.inspection.soloElements.length === 0 || s.inspection.soloRoles.includes('environmentalLighting')))
   const frame = useStudio((s) => s.frame)
+  const simulating = useStudio((s) => s.simulation !== null)
   const [layout, setLayout] = useState<Layout | null>(null)
   const canvasW = project?.campaign.canvas.width ?? 1080
   const canvasH = project?.campaign.canvas.height ?? 1920
@@ -78,7 +97,7 @@ export function Stage() {
     const wallCtx = wall.getContext('2d')
     const adCtx = ad.getContext('2d', { alpha: false })
     if (!wallCtx || !adCtx) return
-    const renderer = new SceneRenderer(imageCache)
+    const renderer = new SceneRenderer(imageCache, modelSource)
     let scheduled = 0
     let last: Partial<StudioState> = {}
 
@@ -86,8 +105,13 @@ export function Stage() {
       scheduled = 0
       const s = store.get()
       if (!s.project) return
-      const scene = evaluateScene(s.project, s.frame, s.viewer, s.inspection)
+      const project = previewProject(s.project, previewVariantKey(s.project, s.simulation))
+      const scene = evaluateScene(project, s.frame, s.viewer, s.inspection)
       const report = renderer.render(adCtx, scene, ad.width)
+      ad.dataset.renderMs = report.ms.toFixed(2)
+      ad.dataset.pending = String(report.missingImages.length + report.missingModels.length)
+      ad.dataset.fallback = report.modelFallbacks.map((f) => `${f.elementId}:${f.still ? 'still' : 'placeholder'}`).join(',')
+      ad.dataset.variant = previewVariantKey(s.project, s.simulation) ?? ''
       let rgb = scene.lighting.rgb
       if (s.project.campaign.kind === 'flattened') {
         // Estimated hybrid preview: sample the edges of the frame just drawn (same pure
@@ -135,9 +159,69 @@ export function Stage() {
     }
   }, [layout, canvasW, canvasH])
 
+  // Focused viewer simulation: keys only while the stage has focus; pointer, wheel and drag over the ad only.
+  useEffect(() => {
+    const el = scrollRef.current
+    const ad = adRef.current
+    if (!simulating || !el || !ad) return
+    el.focus({ preventScroll: true })
+    const fitted = (e: { clientX: number; clientY: number }) => {
+      const r = ad.getBoundingClientRect()
+      return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+    }
+    let drag: { x: number; y: number; t: number; id: number } | null = null
+    const onKey = (e: KeyboardEvent) => {
+      if (handleSimulatorKey(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    const onMove = (e: PointerEvent) => {
+      const p = fitted(e)
+      if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return
+      simulator.move(p.x, p.y)
+    }
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return
+      el.focus({ preventScroll: true })
+      drag = { ...fitted(e), t: performance.now(), id: e.pointerId }
+      ad.setPointerCapture(e.pointerId)
+    }
+    const onUp = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return
+      const g = classifySwipe(drag, { ...fitted(e), t: performance.now() })
+      drag = null
+      if (g) simulator.gesture(g)
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return // browser zoom is never captured
+      e.preventDefault()
+      simulator.approach(e.deltaY < 0 ? 0.05 : -0.05)
+    }
+    el.addEventListener('keydown', onKey)
+    ad.addEventListener('pointermove', onMove)
+    ad.addEventListener('pointerdown', onDown)
+    ad.addEventListener('pointerup', onUp)
+    ad.addEventListener('pointercancel', () => (drag = null))
+    ad.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('keydown', onKey)
+      ad.removeEventListener('pointermove', onMove)
+      ad.removeEventListener('pointerdown', onDown)
+      ad.removeEventListener('pointerup', onUp)
+      ad.removeEventListener('wheel', onWheel)
+    }
+  }, [simulating, layout])
+
   const time = project ? (frame / project.campaign.fps).toFixed(2) : '0.00'
   return (
-    <div className={`stage-scroll zoom-${zoom}`} ref={scrollRef}>
+    <div
+      className={`stage-scroll zoom-${zoom}${simulating ? ' is-simulating' : ''}`}
+      ref={scrollRef}
+      {...(simulating
+        ? { tabIndex: 0, role: 'application', 'aria-label': 'Viewer simulator. Move the pointer over the screen; A/D and W/S move, wheel or +/− approach, P presence, G two viewers, Q/E swipe, H raise, R reset.' }
+        : {})}
+    >
       {layout && (
         <div className="stage-content" style={{ width: layout.cssW, height: layout.cssH }}>
           <canvas
@@ -175,7 +259,8 @@ export function CleanView() {
     const { width: W, height: H } = base.campaign.canvas
     const ctx = ad.getContext('2d', { alpha: false })
     if (!ctx) return
-    const renderer = new SceneRenderer(imageCache)
+    const renderer = new SceneRenderer(imageCache, modelSource)
+    const shown = previewProject(base, base.campaign.interaction?.defaultVariant)
     let raf = 0
     let lastFrame = -1
     let lastFonts = false
@@ -197,7 +282,7 @@ export function CleanView() {
       lastFonts = s.fontsReady
       lastAssets = s.assetsVersion
       // Clean view: the current draft (or saved reference) without inspection overrides or marker experiments.
-      renderer.render(ctx, evaluateScene(base, s.frame), ad.width)
+      renderer.render(ctx, evaluateScene(shown, s.frame), ad.width)
       ad.dataset.frame = String(s.frame)
     }
     fit()

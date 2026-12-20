@@ -1,0 +1,57 @@
+{
+  "format": "studio-reference-binding",
+  "version": 1,
+  "project": "aurel-interactive",
+  "shot": {
+    "fps": 30,
+    "frameCount": 360,
+    "neutralFrame": 120,
+    "glintExit": 180
+  },
+  "role": "subject",
+  "targetElementId": "hero",
+  "variants": [
+    {
+      "key": "gold",
+      "source": "models/aurel-gold.glb",
+      "name": "Golden Hour",
+      "tint": "#FFC276"
+    },
+    {
+      "key": "blue",
+      "source": "models/aurel-blue.glb",
+      "name": "Blue Hour",
+      "tint": "#DAEEFF"
+    }
+  ],
+  "mount": {
+    "anchor": [
+      0.5,
+      1
+    ],
+    "position": [
+      0.5,
+      0.71
+    ],
+    "box": [
+      0.52,
+      0.48
+    ],
+    "fit": "contain",
+    "pivot": "base-center",
+    "front": "+Z",
+    "up": "+Y"
+  },
+  "viewer": {
+    "enterNear": 0.65,
+    "exitNear": 0.45,
+    "swipeCooldownMs": 800,
+    "raiseCooldownMs": 1500,
+    "flareDurationMs": 600,
+    "fullYawDeg": 18,
+    "parallaxWidth": 0.025,
+    "dustWidth": 0.05,
+    "peakLedMix": 0.25,
+    "resetVariantOnLeave": true
+  }
+}

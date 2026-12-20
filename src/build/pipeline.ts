@@ -14,6 +14,7 @@ import { compileTrack, type LightingMode } from '../lighting/cues.ts'
 import { sampleAmbient, smoothAmbient } from '../lighting/ambient.ts'
 import { checkManifest, PACKAGE_FORMAT, PACKAGE_FORMAT_VERSION, type Manifest } from '../core/package.ts'
 import { formatIssue, loadProject, type SourceDocuments, type ValidatedProject } from '../core/validate.ts'
+import { exportDocuments } from '../core/variants.ts'
 import { SERVICE_VERSION } from '../server/config.ts'
 import { requireTool } from '../server/tools.ts'
 import { ensureCaptureBundle } from './bundle.ts'
@@ -112,7 +113,10 @@ export async function buildPackage(source: BuildSource, opts: BuildOptions): Pro
 
   // ---- preflight
   report('preflight', 0, 'Validating the saved revision')
-  const loaded = loadProject(source.documents)
+  // An interactive source renders its explicitly saved default variant with a neutral
+  // viewer; simulated input lives only in the Studio and never reaches a build (D37).
+  const documents = exportDocuments(source.documents)
+  const loaded = loadProject(documents)
   if (!loaded.ok) throw new MediaError('The source failed validation', loaded.errors.map(formatIssue).join('\n'))
   const project = loaded.project
   warnings.push(...loaded.warnings.map(formatIssue))
@@ -157,7 +161,7 @@ export async function buildPackage(source: BuildSource, opts: BuildOptions): Pro
         ffmpeg: ffmpeg.version,
         encoder: encoderSettings(opts.quality),
         campaign: { ...visualCampaign, id: undefined, revision: undefined, title: undefined },
-        scene: source.documents.scene,
+        scene: documents.scene,
         assets: assetHashes,
       })
       const cached = join(cacheDir, `${videoKey}.mp4`)
@@ -172,7 +176,7 @@ export async function buildPackage(source: BuildSource, opts: BuildOptions): Pro
         try {
           await runCapture({
             bundleDir: bundle.dir,
-            job: { mode: 'frames', documents: source.documents, frames },
+            job: { mode: 'frames', documents, frames },
             assetRoot: source.assetRoot,
             onFrame: async (frame, rgba) => {
               if (frame !== encoder.written) throw new MediaError(`Frame ${frame} arrived out of order (expected ${encoder.written})`)

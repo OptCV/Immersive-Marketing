@@ -8,7 +8,9 @@ type GlintOp = Extract<DrawOp, { type: 'glint' }>
 type TrailOp = Extract<DrawOp, { type: 'trail' }>
 
 export function drawShadow(ctx: Ctx2D, op: ShadowOp): void {
-  const { rect, anchor } = op.subject
+  const { anchor } = op.subject
+  // A 3D subject's contact shadow follows its current silhouette width (it changes as the product turns).
+  const rect = { w: op.subject.footprintW ?? op.subject.rect.w }
   const [ax, ay] = anchor
   ctx.save()
   ctx.globalAlpha = op.opacity

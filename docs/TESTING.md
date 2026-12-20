@@ -24,6 +24,13 @@ Use the [roadmap](ROADMAP.md) IDs. Record results in [STATUS.md](../STATUS.md), 
 | T09 | Apply both sample profiles to one track. Check corner order, motion, offsets, physical byte count, output cap, pause, stop and stale messages. Inject slow and failed transport. The player must remain responsive. |
 | T10 | Capture real DDP bytes on a loopback receiver only. Inspect channel order, offsets, order of chunks, sequence and final push. Use an additional long synthetic strip that forces more than one packet. Test unarmed startup, a second client, invalid destination, session expiry and stop. Label the result as loopback. |
 | T11 | At frame 120, change simulated x and proximity. Verify relative travel, masked highlight, stable wordmark, bounded glow and no exposed edges. Reset to the baseline. Compare source and compiled bytes before and after. Complete fresh setup, documented launch, smoke tests and a software release summary. |
+| T12 | Inventory the project, v1 reader and capture path. Run the existing checks. Demonstrate a working 2D source and an approved v1 package kept as a compatibility fixture. List the T11 capabilities already present and preserve the F01 state. Record inherited failures separately. |
+| T13 | In the 2D preview at frame 120, move and approach by mouse and keyboard. Check focus, drag, repeat filtering and explicit leave/reset. Compare all 18 logical states in `PostM5/examples/expected-replay.json` against the real reducer (test side only). Add stale-sequence, lost-focus, session-reset and hysteresis tests. Verify ordinary shortcuts outside the simulator. |
+| T14 | Import both GLBs through the local service. Load either without the kit directory, internet or a CDN after import. Verify front orientation, baseline, aspect, texture limits, alpha, role visibility, correct highlight masking and shadow at all permitted angles. Reject an external reference, unsupported feature, wrong header and oversized asset safely. Stress rapid replacements; late loads cannot replace a newer choice. |
+| T15 | Run the trace against real 3D: at 800 ms Gold has −9° viewer yaw, at 1,300 ms Blue replaces Gold once, at 2,500 ms group mode centres Blue, departure restores Gold, reset returns the exact neutral source state. Save a Blue default explicitly, reload and export. A separate Gold copy stays unchanged. Then run the M6 release checks below. |
+| T16–T18 | M7 live edition. Evidence rows in `PostM5/guides/ACCEPTANCE.md` (M7). Not started. |
+| T19–T20, F02 | M8 camera input and its supervised pilot. Evidence rows in `PostM5/guides/ACCEPTANCE.md` (M8). Not started; F02 needs authorized equipment and consenting participants. |
+| T21–T22 | Optional M9 spatial study. Not started. |
 
 ## Browser walkthrough for the first milestone
 
@@ -45,6 +52,17 @@ Use the [roadmap](ROADMAP.md) IDs. Record results in [STATUS.md](../STATUS.md), 
 | Four solid test edges | Top red, right green, bottom blue and left white. Add a traveling point to distinguish forward and reverse order. |
 | 100 and 200 simulated RGB LEDs | 300 and 600 mapped bytes per frame. In the reversed profile LED 0 reads canonical slot 199. |
 | Full white, unit gain and brightness with 0.25 ceiling | Each output channel is at most 63. |
+
+## M6 release checks
+
+From `PostM5/guides/ACCEPTANCE.md`, adapted to this repository:
+
+- **Source fidelity.** Frame 120 from a direct seek and a sequential pass gives identical computed transforms. Clean pixels compared on the same pinned renderer with a documented tolerance. The base sits at about [0.5, 0.71] and does not pump while rotating. Hiding the hero leaves no attached label, shadow or clipped glint, and the background is complete.
+- **Separation.** At frame 180 the clean frame is unchanged with the wall preview on or off. Hiding the visible highlight leaves the authored light cue. The glint is clipped at 165. Front dust passes in front of the product and back dust behind it.
+- **Isolation.** Export the same saved revision once before viewer movement and once after a simulated selection, then compare decoded frame probes, lighting bytes and the normalized source. A deliberate saved change must alter the output.
+- **Portability.** The standard package reopens without the working master or GLBs, in the unchanged v1 reader: 360 frames at 30 fps, 1080 × 1920, 108,000 lighting bytes, the cue at 180, and the 359-to-0 seam.
+- **Failure.** Corrupt the new asset only in a temporary copy. A failed import or 3D export keeps the previous project and package. Cover unavailable WebGL, cancellation, repeated replacement, a missing font and a stale asset response. Recheck the flat-video path separately.
+- **Measurement.** Record the browser and rendering backend, startup, model import latency, peak memory with two variants loaded, preview cost at the display size and full export time. Separate what was measured from what remains a target.
 
 ## Field pilot F01
 

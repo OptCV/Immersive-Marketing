@@ -1,0 +1,2 @@
+# Byte-exact compatibility fixture (hashes in manifest.json): never convert line endings.
+tests/fixtures/v1-package-m5/** -text

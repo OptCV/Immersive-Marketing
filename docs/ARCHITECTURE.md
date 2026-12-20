@@ -116,6 +116,14 @@ The Studio service runs each build in a short-lived worker process (`src/build/w
 - **Loopback receiver.** `tests/ddp-receiver.ts` parses and reassembles frames for `bun run test:transport` and the M4 walkthrough.
 - **Simulated viewer.** `evaluateScene(project, frame, viewer)` answers a present viewer with the bounded responses in `VIEWER_RESPONSE` (D34). The Studio keeps the viewer in transient state. The capture page and the clean screen never pass one.
 
+### Interaction and 3D (M6)
+
+- **`src/core/interaction.ts`**: the pure behavior reducer (D37). Packets carry `{ session, seq, tMs, state: { present, count, x, y, proximity }, gesture?, control? }`, and `interactionView(state, tMs)` gives mode, variant, yaw, eased position and shimmer. **`interaction-trace.ts`** validates recorded traces (data only).
+- **`src/core/variants.ts`**: `applyVariant`, `variantProject` (memoized, validated) and `exportDocuments` (the saved default). **`src/core/interactive.ts`** builds a v2 campaign from a binding, imported models and briefs.
+- **`src/studio/simulator.ts`**: the input adapter (focused stage, letters only, pointer, wheel, drag-swipe) with one rAF loop that runs only while a shimmer or departure eases. **`components/SimulatorPanel.tsx`** holds the readout, controls, replay and event list.
+- **`src/render3d/three-models.ts`**: the Three.js `ModelSource` (D38), lazily imported by `src/studio/models.ts` and by the capture page. **`src/server/models.ts`**: the GLB intake check (D39); `POST /api/projects/:id/assets` detects GLB by magic bytes.
+- **Evaluator additions**: `ViewerInput` gains the optional `y`, `yawDeg`, `near`, `single`, `flare` and `flarePhase`. A v1 project keeps the exact T11 response, while a v2 project uses its rules (backdrop −0.025·u, near dust +0.05·u, and a wall accent of at most peakLedMix·proximity toward the viewer's side, off for groups). The capture page never passes a viewer.
+
 ## File safety and failure recovery
 
 - Keep trusted examples read-only. Use a configurable, app-owned local working directory for campaigns, staging, package revisions, profiles and logs. Keep it out of version control and outside the static web root. Avoid absolute source paths in portable files.

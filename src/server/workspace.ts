@@ -16,11 +16,12 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { relativePathProblem } from '../core/paths.ts'
 import { formatIssue, loadProject, type SourceDocuments } from '../core/validate.ts'
 import { inspectImage, type ImageInfo } from './images.ts'
+import { inspectModel, type ModelStats } from './models.ts'
 
 export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 const MEMBERS = ['campaign.json', 'scene.json', 'cues.json'] as const
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/
-const ASSET_FILE = /^[a-z0-9][a-z0-9-]{0,63}\.(png|jpg|webp|mp4)$/
+const ASSET_FILE = /^[a-z0-9][a-z0-9-]{0,63}\.(png|jpg|webp|mp4|glb)$/
 
 export class WorkspaceError extends Error {
   constructor(
@@ -318,6 +319,41 @@ export class Workspace {
     const source = await this.read(id)
     const c = source.documents.campaign as Record<string, unknown>
     return this.create(source.documents, { preferredId: `${id}-copy`, title: title ?? `${String(c.title)} (copy)`, assetsFrom: id })
+  }
+
+  /**
+   * Validate and store an uploaded GLB (D38). The original is kept unchanged
+   * beside the working copy, registered by SHA-256; the documents are not changed.
+   */
+  async importModel(id: string, bytes: Uint8Array, opts: { credit: string; originalName?: string }): Promise<{ asset: Record<string, unknown>; stats: ModelStats; warnings: string[] }> {
+    await this.pointer(id)
+    const report = inspectModel(bytes)
+    if (!report.ok) throw new WorkspaceError(report.status, report.errors[0]!, { issues: report.errors })
+    const credit = opts.credit.trim().slice(0, 500)
+    if (!credit) throw new WorkspaceError(422, 'A credit or source note is required for an imported model.')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const assetId = `model-${sha256.slice(0, 8)}-${randomBytes(2).toString('hex')}`
+    const file = `${assetId}.glb`
+    return this.withLock(id, async () => {
+      const dir = this.projectDir(id)
+      for (const folder of ['assets', 'originals']) await mkdir(join(dir, folder), { recursive: true })
+      await writeFile(join(dir, 'originals', file), bytes, { flush: true })
+      await writeFile(join(dir, 'assets', file), bytes, { flush: true })
+      const note = {
+        assetId,
+        credit,
+        originalName: (opts.originalName ?? '').replace(/[^\w .()-]+/g, '_').split(/[\\/]/).pop()!.slice(0, 120),
+        mediaType: 'model/gltf-binary',
+        bytes: bytes.length,
+        sha256,
+        stats: report.stats,
+        warnings: report.warnings,
+        importedAt: new Date().toISOString(),
+      }
+      await writeFile(join(dir, 'originals', `${assetId}.json`), `${JSON.stringify(note, null, 2)}\n`)
+      const asset = { id: assetId, path: `assets/${file}`, mediaType: 'model/gltf-binary', credit, sha256, bytes: bytes.length, triangles: report.stats.triangles, bounds: report.stats.bounds }
+      return { asset, stats: report.stats, warnings: report.warnings }
+    })
   }
 
   /** Validate and store an uploaded image. The project documents are not changed. */

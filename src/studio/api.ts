@@ -3,8 +3,14 @@
 import { documentsEqual } from '../core/edits.ts'
 import { formatIssue, loadProject, withMarkers, type SourceDocuments, type ValidatedProject } from '../core/validate.ts'
 import { imageCache } from './images.ts'
+import { modelSource } from './models.ts'
+import { isModelAsset } from '../core/schema.ts'
 import { NEUTRAL_VIEWER } from '../core/evaluate.ts'
 import { store, EMPTY_INSPECTION } from './store.ts'
+import { bindingSchema, makeInteractiveCampaign, sourceName, type VariantInput } from '../core/interactive.ts'
+import { modelEnvelope } from '../core/evaluate.ts'
+import type { ModelAsset } from '../core/schema.ts'
+import { briefSchema } from '../core/template.ts'
 
 const WRITE_HEADERS = { 'x-immersive-client': 'studio' }
 export const MAX_HISTORY = 100
@@ -59,6 +65,9 @@ function openSession(source: { kind: 'reference' | 'project'; id: string }, docu
     return false
   }
   imageCache.reset(source.kind === 'project' ? source.id : null, Number((documents.campaign as { fps?: number }).fps ?? 30))
+  modelSource.reset(source.kind === 'project' ? source.id : null)
+  // Preload every 3D product a viewer can switch to, so a swipe never waits on a download.
+  modelSource.preload(Object.values(result.project.assets).filter(isModelAsset))
   store.set({
     source,
     readOnly: source.kind === 'reference',
@@ -75,6 +84,7 @@ function openSession(source: { kind: 'reference' | 'project'; id: string }, docu
     markerError: null,
     inspection: EMPTY_INSPECTION,
     viewer: NEUTRAL_VIEWER,
+    simulation: null,
     selection: { kind: 'project' },
     assetErrors: {},
     load: { status: 'ready', errors: [], warnings: [...result.warnings.map(formatIssue), ...warnings] },
@@ -238,6 +248,25 @@ export async function saveAsCopy(): Promise<void> {
   }
 }
 
+/**
+ * “Save as interactive copy”: a new project at source version 2.0.0 with the
+ * current draft. The v1 original is never migrated in place (D36).
+ */
+export async function saveAsInteractiveCopy(): Promise<void> {
+  const s = store.get()
+  if (!s.draft || !s.source || s.source.kind !== 'project') return
+  try {
+    const c = s.draft.campaign as Record<string, unknown>
+    const documents = { ...s.draft, campaign: { ...c, version: '2.0.0' } }
+    const body = await call<{ id: string }>('/api/projects', jsonInit('POST', { documents, title: `${String(c.title ?? 'Campaign')} (interactive)`, assetsFrom: s.source.id }))
+    store.set({ dirty: false })
+    await openProject(body.id)
+  } catch (error) {
+    const e = error as ApiError
+    store.set({ save: { status: 'error', message: e.message, issues: e.issues ?? [] } })
+  }
+}
+
 export type UploadResult = { asset: Record<string, unknown>; info: { hasAlpha: boolean; width: number; height: number; mediaType: string } }
 
 /** Upload a local image after decoding it in the browser. The project is unchanged until the caller applies an edit. */
@@ -255,6 +284,101 @@ export async function uploadImage(file: File, credit: string): Promise<UploadRes
     headers: { 'content-type': file.type || 'application/octet-stream', 'x-asset-credit': encodeURIComponent(credit), 'x-file-name': encodeURIComponent(file.name) },
     body: file,
   })
+}
+
+export type ModelUpload = { asset: Record<string, unknown>; stats: { triangles: number; bytes: number }; warnings: string[] }
+
+/** Upload a GLB to a workspace project through the local importer (validated, hashed, original kept). */
+export async function uploadModel(projectId: string, file: Blob & { name?: string }, credit: string): Promise<ModelUpload> {
+  return call<ModelUpload>(`/api/projects/${encodeURIComponent(projectId)}/assets`, {
+    method: 'POST',
+    headers: { 'content-type': 'model/gltf-binary', 'x-asset-credit': encodeURIComponent(credit), 'x-file-name': encodeURIComponent(file.name ?? 'model.glb') },
+    body: file,
+  })
+}
+
+/** Upload a PNG produced in the browser (e.g. a model's neutral still) to a workspace project. */
+export async function uploadPng(projectId: string, png: Blob, name: string, credit: string): Promise<UploadResult> {
+  return call<UploadResult>(`/api/projects/${encodeURIComponent(projectId)}/assets`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png', 'x-asset-credit': encodeURIComponent(credit), 'x-file-name': encodeURIComponent(name) },
+    body: png,
+  })
+}
+
+export type InteractiveProgress = (message: string) => void
+
+/**
+ * T15: build the interactive AUREL campaign through the real importer. The kit
+ * files are read once here and never referenced again; afterwards the project
+ * needs only its own registered assets.
+ */
+export async function createInteractiveCampaign(input: { binding: unknown; models: File[]; title?: string }, progress: InteractiveProgress): Promise<{ id: string; warnings: string[] }> {
+  const parsed = bindingSchema.safeParse(input.binding)
+  if (!parsed.success) throw new Error(`The interaction binding is not valid: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`)
+  const binding = parsed.data
+  const files = new Map(input.models.map((f) => [f.name.toLowerCase(), f]))
+  const pick = binding.variants.map((v, i) => files.get(sourceName(v.source)) ?? input.models[i])
+  if (pick.some((f) => !f)) throw new Error(`Choose one GLB for each variant (${binding.variants.map((v) => sourceName(v.source)).join(', ')}).`)
+  progress('Creating the project from AUREL · Golden Hour')
+  const created = await call<{ id: string }>('/api/projects', jsonInit('POST', { fromReference: 'aurel', title: input.title ?? 'AUREL · Interactive' }))
+  const id = created.id
+  const warnings: string[] = []
+  const inputs: Record<string, VariantInput> = {}
+  for (const [i, v] of binding.variants.entries()) {
+    const file = pick[i]!
+    progress(`Importing ${file.name} (${v.name})`)
+    const up = await uploadModel(id, file, `${v.name} product model (${file.name})`)
+    warnings.push(...up.warnings.map((w) => `${file.name}: ${w}`))
+    const model = up.asset as unknown as ModelAsset
+    inputs[v.key] = { model }
+    progress(`Rendering the neutral still of ${v.name}`)
+    const still = await renderModelStill(id, model).catch((e: Error) => {
+      warnings.push(`${v.name}: no still fallback (${e.message})`)
+      return null
+    })
+    if (still) inputs[v.key]!.still = (await uploadPng(id, still, `${v.key}-still.png`, `Neutral still generated from ${file.name} at import`)).asset
+  }
+  progress('Composing the variants')
+  const briefs = (await listBriefs()).briefs.flatMap((b) => {
+    const r = briefSchema.safeParse(b.brief)
+    return r.success ? [r.data] : []
+  })
+  const record = await call<{ revision: number; documents: SourceDocuments }>(`/api/projects/${encodeURIComponent(id)}`)
+  const made = makeInteractiveCampaign(record.documents, binding, inputs, briefs)
+  if (!made.ok) throw new Error(made.errors.join(' '))
+  progress('Saving revision 2')
+  await call(`/api/projects/${encodeURIComponent(id)}`, jsonInit('PUT', { expectedRevision: record.revision, documents: made.documents }))
+  return { id, warnings }
+}
+
+/** A transparent still of the model's neutral pose with the same framing as the 3D pass (for the no-WebGL fallback). */
+export async function renderModelStill(projectId: string, model: ModelAsset): Promise<Blob> {
+  const { ThreeModelSource } = await import('../render3d/three-models.ts')
+  const source = new ThreeModelSource(
+    async (path) => {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/${path}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return res.arrayBuffer()
+    },
+    () => undefined,
+  )
+  try {
+    if (source.unavailableReason) throw new Error(source.unavailableReason)
+    const [loaded] = await source.preload([model.path])
+    if (loaded?.error) throw new Error(loaded.error)
+    const envelope = modelEnvelope(model.bounds, 24)
+    const h = 960
+    const w = Math.round((h * envelope.w) / envelope.h)
+    const r = source.get({ assetId: model.id, path: model.path, sha256: model.sha256, bounds: model.bounds, yawDeg: 0, envelope, tint: '#FFFFFF' }, w, h)
+    if (r.state !== 'ready') throw new Error('the model did not render')
+    const canvas = r.image as HTMLCanvasElement
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'))
+    if (!blob) throw new Error('the still could not be encoded')
+    return blob
+  } finally {
+    source.dispose()
+  }
 }
 
 // ---------------------------------------------------------------- reference experiments

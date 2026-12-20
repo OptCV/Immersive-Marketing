@@ -4,9 +4,10 @@
 // one frame at a time (the builder acknowledges each frame after FFmpeg has
 // accepted it, which bounds memory). No editor, no inspection overrides.
 import { evaluateScene, type ImageRef } from '../core/evaluate.ts'
+import { isModelAsset } from '../core/schema.ts'
 import { formatIssue, loadProject, type SourceDocuments } from '../core/validate.ts'
 import { ensureFonts, FONT_STACK } from '../render/fonts.ts'
-import { SceneRenderer } from '../render/renderer.ts'
+import { SceneRenderer, type ModelSource } from '../render/renderer.ts'
 import { drawWall } from '../render/wall.ts'
 
 type FramesJob = { mode: 'frames'; documents: SourceDocuments; frames: number[] }
@@ -49,10 +50,34 @@ async function renderFrames(job: FramesJob): Promise<void> {
   canvas.height = H
   const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
   if (!ctx) return fail('Canvas 2D is not available in the capture browser')
-  const renderer = new SceneRenderer({ get: (ref: ImageRef) => images.get(ref.path) })
+  // 3D subjects: the same Three.js pass as the Studio preview, loaded only when needed.
+  // A 3D export never silently substitutes a still: no WebGL means the build fails
+  // and the previous package stays in place.
+  let models: ModelSource | undefined
+  const modelPaths = Object.values(project.assets).filter(isModelAsset).map((a) => a.path)
+  if (modelPaths.length) {
+    const { ThreeModelSource } = await import('../render3d/three-models.ts')
+    const source = new ThreeModelSource(
+      async (path) => {
+        const res = await fetch(`/asset/${path}`, { headers: auth })
+        if (!res.ok) throw new Error(`${path} → HTTP ${res.status}`)
+        return res.arrayBuffer()
+      },
+      () => undefined,
+    )
+    if (source.unavailableReason) return fail(`3D export needs WebGL 2 in the capture browser: ${source.unavailableReason}. The previous package is unchanged.`)
+    const loadedModels = await source.preload(modelPaths)
+    const broken = loadedModels.filter((m) => m.error)
+    if (broken.length) return fail(`A 3D model could not be loaded: ${broken.map((m) => `${m.path} (${m.error})`).join(', ')}`)
+    models = source
+    console.log(`capture 3D backend: ${source.stats.backend}`)
+  }
+  const renderer = new SceneRenderer({ get: (ref: ImageRef) => images.get(ref.path) }, models)
   for (const frame of job.frames) {
     const report = renderer.render(ctx, evaluateScene(project, frame), W)
     if (report.missingImages.length) return fail(`Missing artwork at frame ${frame}: ${report.missingImages.join(', ')}`)
+    if (report.missingModels.length) return fail(`3D model not ready at frame ${frame}: ${report.missingModels.join(', ')}`)
+    if (report.modelFallbacks.length) return fail(`3D rendering failed at frame ${frame}: ${report.modelFallbacks.map((f) => f.reason).join(', ')}. A still fallback is never exported as motion.`)
     const pixels = ctx.getImageData(0, 0, W, H).data
     const res = await fetch(`/frame/${frame}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/octet-stream' }, body: pixels })
     if (!res.ok) return // the builder stopped (cancel or encoder failure) and reports why
