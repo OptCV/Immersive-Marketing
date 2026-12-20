@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { checkHealth, openInitial, redo, saveProject, undo } from './api.ts'
 import { ProjectsDialog } from './components/ProjectsDialog.tsx'
+import { ExportDialog } from './components/ExportDialog.tsx'
 import { Inspector } from './components/Inspector.tsx'
 import { LayersPanel } from './components/LayersPanel.tsx'
 import { CleanView, Stage } from './components/Stage.tsx'
@@ -152,6 +153,7 @@ export function App() {
         </main>
       )}
       <ProjectsDialog />
+      <ExportDialog />
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>

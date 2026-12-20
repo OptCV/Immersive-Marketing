@@ -26,7 +26,8 @@ async function settle(page: Page, frame?: number) {
     { sel: AD, frame },
     { timeout: 10_000 },
   )
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+  // Two animation frames, with a timer fallback: background tabs throttle rAF and must never hang the suite.
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(null))); setTimeout(() => r(null), 250) }))
 }
 
 async function seek(page: Page, frame: number) {
@@ -166,16 +167,20 @@ export async function runM2(opts: M2Options): Promise<CheckResult[]> {
     const b = await context.newPage()
     for (const p of [a, b]) {
       p.on('dialog', (d) => void d.accept())
+      await p.bringToFront()
       await p.goto(`${opts.baseUrl}?autoplay=0&project=${golden}`)
       await settle(p)
     }
     if (await a.isClosed()) throw new Error('tab closed')
     // The page we closed may still be open if the beforeunload dialog was dismissed.
     if (!page.isClosed()) await page.close()
+    // Only the foreground tab animates; bring each one forward before driving it.
+    await a.bringToFront()
     await selectElement(a, 'Branding', 'cta')
     await editCopy(a, 'Saved by tab A')
     await a.keyboard.press('Control+s')
     await a.getByTestId('save-state').filter({ hasText: /^Saved$/ }).waitFor()
+    await b.bringToFront()
     await selectElement(b, 'Branding', 'wordmark')
     await editCopy(b, 'TAB B')
     await b.getByRole('button', { name: 'Save', exact: true }).click()
@@ -192,6 +197,7 @@ export async function runM2(opts: M2Options): Promise<CheckResult[]> {
     const copy = await api(b, `/api/projects/${projectId(b)}`)
     check('Save my version as a copy keeps the stale tab’s work separately', copy.documents.scene.elements.find((e: any) => e.id === 'wordmark').content === 'TAB B')
     await b.close()
+    await a.bringToFront()
 
     // Duplicate through the Projects dialog and change only the copy.
     await a.getByRole('button', { name: 'Projects', exact: true }).click()
@@ -331,7 +337,8 @@ export async function runM2(opts: M2Options): Promise<CheckResult[]> {
     check('the original and both variants are independently listed', ['aurel-golden', 'aurel-blue', 'aurel-golden-wide', golden].every((id) => ids.includes(id)), ids.join(', '))
     check('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '))
   } catch (error) {
-    check('M2 walkthrough completed without an exception', false, (error as Error).message.split('\n')[0])
+    const where = ((error as Error).stack ?? '').split('\n').find((l) => l.includes('m2.ts')) ?? ''
+    check('M2 walkthrough completed without an exception', false, `${(error as Error).message.split('\n')[0]} ${where.trim()}`)
     for (const p of context.pages()) await p.screenshot({ path: `${opts.proofDir}/99-failure.png` }).catch(() => undefined)
   } finally {
     await browser.close()

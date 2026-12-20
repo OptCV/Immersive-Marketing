@@ -7,6 +7,9 @@ import { SERVICE_NAME, SERVICE_VERSION } from './config.ts'
 import { REFERENCE_PROJECTS, SourceReadError, readSourceDirectory, type ReferenceProjectId } from './examples.ts'
 import { serveStaticFile } from './static.ts'
 import { MAX_UPLOAD_BYTES } from './images.ts'
+import { registerMediaRoutes } from './media-routes.ts'
+import { fileResponse } from './range.ts'
+import type { JobManager } from '../build/jobs.ts'
 import { MAX_DOCUMENT_BYTES, WorkspaceError, type Workspace } from './workspace.ts'
 import { TEMPLATES, instantiateBrief } from '../core/template.ts'
 import { readdir, readFile } from 'node:fs/promises'
@@ -22,6 +25,8 @@ export type AppOptions = {
   startedAt?: number
   /** Local project store. Without it, the service is read-only (reference preview only). */
   workspace?: Workspace
+  /** Media jobs (M3). Without it, building and video import are unavailable. */
+  jobs?: JobManager
 }
 
 /** Writes must carry this header. A foreign page cannot add it without a CORS preflight, which is never granted. */
@@ -64,26 +69,35 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'none'",
 ].join('; ')
 
-export function createApp(options: AppOptions): Hono {
-  const app = new Hono()
-  const startedAt = options.startedAt ?? Date.now()
-
-  // Reject requests that did not arrive on a loopback host (DNS rebinding) or
-  // that come from a foreign page. No permissive CORS headers are ever sent.
+/**
+ * Loopback-only guards shared by the Studio and the Player services: Host and
+ * Origin must be local, writes need the client header (CSRF), no CORS, and the
+ * production bundle gets a strict Content-Security-Policy.
+ */
+export function installLocalGuards(app: Hono, mode: AppOptions['mode']): void {
   app.use('*', async (c, next) => {
     if (!isLoopbackHost(c.req.header('host'))) return c.json({ error: 'Host not allowed. The service is local-only.' }, 403)
     if (!isLoopbackOrigin(c.req.header('origin'))) return c.json({ error: 'Origin not allowed.' }, 403)
     const method = c.req.method
     if (method !== 'GET' && method !== 'HEAD' && c.req.header(CLIENT_HEADER) !== 'studio') {
-      return c.json({ error: 'Changes must come from the Studio (missing request header).' }, 403)
+      return c.json({ error: 'Changes must come from the local app (missing request header).' }, 403)
     }
     await next()
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('Referrer-Policy', 'no-referrer')
     c.header('Cross-Origin-Opener-Policy', 'same-origin')
     c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=()')
-    if (options.mode === 'production') c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+    if (mode === 'production') c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
   })
+}
+
+export function createApp(options: AppOptions): Hono {
+  const app = new Hono()
+  const startedAt = options.startedAt ?? Date.now()
+
+  // Reject requests that did not arrive on a loopback host (DNS rebinding) or
+  // that come from a foreign page. No permissive CORS headers are ever sent.
+  installLocalGuards(app, options.mode)
 
   app.get('/api/health', (c) => {
     const missing = options.tools.filter((t) => !t.available)
@@ -98,7 +112,7 @@ export function createApp(options: AppOptions): Hono {
         sourcePreview: true,
         simulatedLighting: true,
         saving: Boolean(options.workspace),
-        rendering: false,
+        rendering: Boolean(options.jobs && options.tools.every((t) => t.available)),
         physicalOutput: false,
       },
       outputMode: 'simulation',
@@ -198,6 +212,8 @@ export function createApp(options: AppOptions): Hono {
       }
     })
 
+    if (options.jobs) registerMediaRoutes({ app, root: options.root, workspace: ws, jobs: options.jobs, references: REFERENCE_PROJECTS })
+
     app.get('/api/projects/:id', async (c) => {
       try {
         return c.json(await ws.read(c.req.param('id')))
@@ -254,8 +270,9 @@ export function createApp(options: AppOptions): Hono {
       const path = await ws.assetPath(c.req.param('id'), `assets/${c.req.param('file')}`)
       if (!path) return c.json({ error: 'Asset not found' }, 404)
       const ext = path.split('.').pop()
-      const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
-      return new Response(Bun.file(path), { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } })
+      const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'mp4' ? 'video/mp4' : 'image/jpeg'
+      // Assets are immutable (new upload = new name); videos need byte ranges for seeking.
+      return fileResponse(path, c.req.raw, type, 'private, max-age=31536000, immutable')
     })
   }
 

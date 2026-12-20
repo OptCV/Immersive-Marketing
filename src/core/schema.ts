@@ -75,6 +75,16 @@ export const campaignSchema = z.strictObject({
   palette: z.record(name, hex),
   // Each asset entry is dispatched by shape in validate.ts so errors can name the asset.
   assets: z.array(z.record(z.string(), z.unknown())).max(MAX_ASSETS),
+  /** Flattened sources only: the normalized input video and how it was fitted. */
+  video: z
+    .strictObject({
+      assetId: id,
+      fit: z.enum(['contain', 'crop']),
+      /** Active image inside the canvas as normalized [x, y, w, h]; padding outside it is never sampled. */
+      activeRect: z.tuple([unit, unit, z.number().positive().max(1), z.number().positive().max(1)]),
+      original: z.strictObject({ name: z.string().max(200), width: z.number().int().positive(), height: z.number().int().positive(), seconds: z.number().positive() }).optional(),
+    })
+    .optional(),
 })
 export type Campaign = z.infer<typeof campaignSchema>
 
@@ -87,7 +97,7 @@ export const generatorAssetSchemas = {
 export const fileAssetSchema = z.strictObject({
   id,
   path: z.string(),
-  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'video/mp4']),
   credit: z.string().min(1).max(500),
   /** Decoded pixel size, recorded at import so the pure evaluator can fit without stretching. */
   width: z.number().int().positive().max(MAX_IMAGE_SIDE),

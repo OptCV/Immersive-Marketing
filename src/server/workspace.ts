@@ -20,7 +20,7 @@ import { inspectImage, type ImageInfo } from './images.ts'
 export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 const MEMBERS = ['campaign.json', 'scene.json', 'cues.json'] as const
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/
-const ASSET_FILE = /^[a-z0-9][a-z0-9-]{0,63}\.(png|jpg|webp)$/
+const ASSET_FILE = /^[a-z0-9][a-z0-9-]{0,63}\.(png|jpg|webp|mp4)$/
 
 export class WorkspaceError extends Error {
   constructor(
@@ -63,6 +63,12 @@ export class Workspace {
   }
   private projectDir(id: string) {
     return join(this.projectsDir, id)
+  }
+
+  /** Project root that relative asset paths resolve against (for builds). */
+  async projectPath(id: string): Promise<string> {
+    await this.pointer(id)
+    return this.projectDir(id)
   }
 
   /** Create directories and remove leftovers of interrupted writes (only our own staging and unpublished revisions). */
@@ -230,8 +236,12 @@ export class Workspace {
   }
 
   /** Create a new project from validated documents. `assetsFrom` copies referenced files from another project. */
-  async create(documents: SourceDocuments, opts: { preferredId?: string; title?: string; assetsFrom?: string } = {}): Promise<ProjectRecord> {
-    const campaign = (documents.campaign ?? {}) as Record<string, unknown>
+  async create(
+    documents: SourceDocuments | ((id: string) => SourceDocuments),
+    opts: { preferredId?: string; title?: string; assetsFrom?: string; files?: { path: string; from: string; original?: { from: string; note: Record<string, unknown> } }[] } = {},
+  ): Promise<ProjectRecord> {
+    const first = typeof documents === 'function' ? documents('campaign') : documents
+    const campaign = (first.campaign ?? {}) as Record<string, unknown>
     // Claim the id atomically: a non-recursive mkdir fails if another create won the race.
     let id = ''
     for (let attempt = 0; ; attempt++) {
@@ -245,8 +255,21 @@ export class Workspace {
     }
     return this.withLock(id, async () => {
       try {
-        if (opts.assetsFrom) await this.copyAssets(opts.assetsFrom, id, documents)
-        const docs = { ...documents, campaign: { ...campaign, ...(opts.title ? { title: opts.title } : {}) } }
+        const base = typeof documents === 'function' ? documents(id) : documents
+        if (opts.assetsFrom) await this.copyAssets(opts.assetsFrom, id, base)
+        for (const file of opts.files ?? []) {
+          const name = file.path.split('/').pop()!
+          if (file.path !== `assets/${name}` || !ASSET_FILE.test(name)) throw new WorkspaceError(400, `Invalid asset path ${file.path}`)
+          for (const folder of ['assets', 'originals']) await mkdir(join(this.projectDir(id), folder), { recursive: true })
+          await copyFile(file.from, join(this.projectDir(id), 'assets', name))
+          if (file.original) {
+            const ext = file.original.from.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin'
+            const stem = name.replace(/\.[a-z0-9]+$/, '')
+            await copyFile(file.original.from, join(this.projectDir(id), 'originals', `${stem}.original.${ext}`))
+            await writeFile(join(this.projectDir(id), 'originals', `${stem}.json`), `${JSON.stringify(file.original.note, null, 2)}\n`)
+          }
+        }
+        const docs = { ...base, campaign: { ...(base.campaign as Record<string, unknown>), ...(opts.title ? { title: opts.title } : {}) } }
         const prepared = await this.prepare(id, 1, docs)
         await this.publish(id, 1, prepared, null)
       } catch (error) {

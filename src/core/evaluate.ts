@@ -62,6 +62,8 @@ export type DrawOp =
     })
   | (OpBase & { type: 'perfumeBottle'; subject: SubjectGeometry })
   | (OpBase & { type: 'image'; image: ImageRef; rect: Rect; anchor: Point; rotation: number; subject?: SubjectGeometry })
+  /** Flattened source: the normalized input video at an integer frame, filling the canvas. */
+  | (OpBase & { type: 'video'; video: ImageRef; frame: number; rect: Rect })
   | (OpBase & { type: 'goldDust'; plane: 'back' | 'front'; particles: Particle[]; color: string; glow: string })
   | (OpBase & { type: 'shadow'; subject: SubjectGeometry; color: string })
   | (OpBase & { type: 'glint'; subject: SubjectGeometry; progress: number; color: string })
@@ -279,6 +281,26 @@ export function evaluateScene(
 
   const ops: DrawOp[] = []
   const status: EvaluatedScene['status'] = {}
+
+  if (campaign.kind === 'flattened' && campaign.video) {
+    const asset = project.assets[campaign.video.assetId]
+    if (asset && 'path' in asset) {
+      const hidden = hiddenRoles.has('background') || (soloActive && !soloRoles.has('background'))
+      if (!hidden) {
+        ops.push({
+          elementId: asset.id,
+          role: 'background',
+          z: 0,
+          opacity: 1,
+          type: 'video',
+          video: { assetId: asset.id, path: asset.path, width: asset.width, height: asset.height },
+          frame,
+          rect: { x: 0, y: 0, w: W, h: H },
+        })
+      }
+      status[asset.id] = hidden ? { status: 'hidden', reason: 'hidden for inspection' } : { status: 'drawn' }
+    }
+  }
 
   for (const el of project.elements) {
     if (!el.visible) {

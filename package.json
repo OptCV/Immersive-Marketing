@@ -14,7 +14,10 @@
     "test:e2e": "bun scripts/e2e.ts",
     "check": "bun scripts/check.ts",
     "validate-ad": "bun scripts/validate-ad.ts",
-    "create-ad": "bun scripts/create-ad.ts"
+    "create-ad": "bun scripts/create-ad.ts",
+    "build-ad": "bun scripts/build-ad.ts",
+    "inspect-ad": "bun scripts/inspect-ad.ts",
+    "play-ad": "bun scripts/play-ad.ts"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "5.3.1",

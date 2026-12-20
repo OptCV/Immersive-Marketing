@@ -136,8 +136,9 @@ describe('rejections name the file, element and field', () => {
     expect(errorsOf((d) => (d.cues.cues[1].target.from = 1))[0]).toContain('cues.json · sweep · target.from from must be less than to')
   })
 
-  test('flattened sources are not previewed as layers', () => {
-    expect(errorsOf((d) => (d.campaign.kind = 'flattened'))[0]).toContain('campaign.json · kind flattened video sources')
+  test('a flattened source needs its video and no layers', () => {
+    expect(errorsOf((d) => (d.campaign.kind = 'flattened'))).toContain('campaign.json · video is required for a flattened source')
+    expect(errorsOf((d) => (d.campaign.video = { assetId: 'set', fit: 'contain', activeRect: [0, 0, 1, 1] }))).toContain('campaign.json · video is only allowed on flattened sources')
   })
 
   test('non-object input', () => {

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Immersive Player</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <div id="app">
+      <header class="bar">
+        <strong>Immersive Player</strong>
+        <span id="title" class="muted"></span>
+        <span class="chip" id="chip-video" role="status">Video</span>
+        <span class="chip" id="chip-light" role="status">Light</span>
+        <span class="chip" id="chip-output" role="status">Output</span>
+        <span class="spacer"></span>
+        <span class="muted small">Package review · simulation</span>
+        <button type="button" id="kiosk">Kiosk</button>
+      </header>
+      <main>
+        <section id="stage" aria-label="Simulated wall and display">
+          <canvas id="wall" aria-hidden="true"></canvas>
+          <video id="video" muted playsinline preload="auto" aria-label="Advertisement"></video>
+          <p id="empty" hidden>No active package. Install one with <code>bun run play-ad &lt;package-directory&gt; --simulate</code>.</p>
+        </section>
+        <aside id="panel" aria-label="Operator controls">
+          <section aria-labelledby="h-transport">
+            <h2 id="h-transport">Playback</h2>
+            <div class="row">
+              <button type="button" id="play">Pause</button>
+              <button type="button" id="back" aria-label="Step back one frame">−1</button>
+              <button type="button" id="fwd" aria-label="Step forward one frame">+1</button>
+              <output id="clock" aria-label="Frame">frame 0</output>
+            </div>
+            <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek" />
+          </section>
+          <section aria-labelledby="h-packages">
+            <h2 id="h-packages">Installed packages</h2>
+            <div class="row">
+              <select id="packages" aria-label="Package"></select>
+              <button type="button" id="activate">Activate</button>
+            </div>
+            <p id="pkg-status" class="small"></p>
+          </section>
+          <section aria-labelledby="h-install">
+            <h2 id="h-install">Installation (simulated)</h2>
+            <div class="row">
+              <label>Profile <select id="profile" aria-label="Installation profile"></select></label>
+              <output id="bytes" aria-label="Mapped bytes per frame"></output>
+            </div>
+            <div class="row">
+              <label>Brightness <input type="range" id="brightness" min="0" max="1" step="0.05" value="1" /></label>
+              <label>Offset ms <input type="number" id="offset" min="-2000" max="2000" step="10" value="0" /></label>
+            </div>
+          </section>
+          <section aria-labelledby="h-test">
+            <h2 id="h-test">Calibration patterns</h2>
+            <div class="row" role="group" aria-label="Pattern">
+              <button type="button" data-pattern="off" aria-pressed="true">Ad light</button>
+              <button type="button" data-pattern="edges" aria-pressed="false">Corners</button>
+              <button type="button" data-pattern="travel" aria-pressed="false">Travel</button>
+            </div>
+          </section>
+          <section aria-labelledby="h-sim">
+            <h2 id="h-sim">Simulated receiver</h2>
+            <canvas id="sim" width="320" height="200" aria-label="Simulated LED strip in LED order"></canvas>
+            <p class="small muted">Colors shown ×(255 ÷ cap) for visibility. Ring = LED 0, arrow = wiring direction.</p>
+            <dl id="stats"></dl>
+          </section>
+          <section aria-labelledby="h-fail">
+            <h2 id="h-fail">Output and failure injection</h2>
+            <div class="row">
+              <label>Transport delay <select id="delay" aria-label="Transport delay"><option value="0">0 ms</option><option value="50">50 ms</option><option value="250">250 ms</option><option value="1000">1000 ms</option></select></label>
+              <label><input type="checkbox" id="fail" /> Fail transport</label>
+            </div>
+            <div class="row">
+              <button type="button" id="stop">Stop output</button>
+              <button type="button" id="resume">Resume output</button>
+              <button type="button" id="takeover" hidden>Take over the lights</button>
+            </div>
+          </section>
+          <p id="warning" role="alert"></p>
+          <p class="small muted">Kiosk exit: Ctrl+Shift+X. The simulated wall shows timing and direction only.</p>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="../player/main.ts"></script>
+  </body>
+</html>

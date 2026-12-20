@@ -6,6 +6,8 @@ import { createApp } from './app.ts'
 import { LOOPBACK_HOST, resolvePort } from './config.ts'
 import { probeOptionalTools } from './tools.ts'
 import { Workspace } from './workspace.ts'
+import { JobManager } from '../build/jobs.ts'
+import { closeCaptureBrowser } from '../build/capture.ts'
 
 const argv = process.argv.slice(2)
 const arg = (name: string) => {
@@ -37,7 +39,8 @@ try {
   process.exit(1)
 }
 
-const app = createApp({ root, mode, tools, workspace, ...(staticDir ? { staticDir } : {}) })
+const jobs = new JobManager()
+const app = createApp({ root, mode, tools, workspace, jobs, ...(staticDir ? { staticDir } : {}) })
 
 let server: ReturnType<typeof Bun.serve>
 try {
@@ -76,7 +79,7 @@ function shutdown(signal: string) {
   stopping = true
   console.log(`[service] ${signal} received, stopping.`)
   server.stop(true)
-  process.exit(0)
+  void closeCaptureBrowser().finally(() => process.exit(0))
 }
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))

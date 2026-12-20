@@ -51,6 +51,9 @@ export function Toolbar() {
       <span className="context-label" title="Editable source preview. Package review and installed playback arrive in M4.">
         Source preview
       </span>
+      <button type="button" className="button" onClick={() => store.set({ dialog: 'export' })} disabled={!project} title="Render the saved revision into a playback package">
+        Export
+      </button>
       <button
         type="button"
         className="button primary-outline"
@@ -146,10 +149,11 @@ export function StageBar() {
   const showZones = useStudio((s) => s.showZones)
   const zoom = useStudio((s) => s.zoom)
   const mode = useStudio((s) => s.project?.lighting.mode)
+  const flattened = useStudio((s) => s.project?.campaign.kind === 'flattened')
   return (
     <div className="stage-bar">
-      <span className="badge" title={`The final package will use ${mode} lighting, which also samples the rendered video (M3).`}>
-        Cinematic light · draft preview
+      <span className="badge" title={`The exported package uses the lighting mode chosen in Export (${mode} by default), sampled from the encoded video.`}>
+        {flattened ? 'Estimated hybrid light · draft preview' : 'Cinematic light · draft preview'}
       </span>
       <div className="spacer" />
       <button type="button" className={`button toggle ${lightOn ? 'is-on' : ''}`} aria-pressed={lightOn} onClick={() => actions.setLight(!lightOn)}>

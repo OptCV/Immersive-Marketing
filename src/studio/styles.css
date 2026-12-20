@@ -1006,3 +1006,99 @@ select,
 .campaign-row .row-label {
   font-weight: 600;
 }
+
+/* ---------- M3: export, jobs, flattened ---------- */
+.export-dialog {
+  width: min(980px, 96vw);
+}
+.export-options {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 12px;
+}
+.export-options fieldset {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.export-options legend {
+  color: var(--muted);
+  font-size: 12px;
+}
+.radio {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+.job {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.job progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.job-failed {
+  border-color: var(--error);
+}
+.job-cancelled {
+  border-color: var(--warn);
+}
+.job-succeeded {
+  border-color: var(--ok);
+}
+.job pre {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+}
+.package-review figure {
+  margin: 0;
+}
+.package-media {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
+}
+.package-media video,
+.package-media img {
+  display: block;
+  height: 300px;
+  max-width: 100%;
+  background: #000;
+  border-radius: 4px;
+}
+.package-review figcaption {
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-top: 4px;
+}
+.proof img {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+}
+.files {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.location {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.flattened-note {
+  margin: 10px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  color: var(--warn);
+  font-size: 12px;
+}

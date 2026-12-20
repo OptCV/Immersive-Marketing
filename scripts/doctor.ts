@@ -61,7 +61,7 @@ for (const [port, use] of [
 const browser = findBrowser()
 add(browser ? 'ok' : 'warn', 'Browser for tests', browser ? `${browser.channel} found` : 'no Edge/Chrome — bun run test:e2e will be skipped')
 for (const tool of await probeOptionalTools()) {
-  add(tool.available ? 'ok' : 'info', tool.name, tool.available ? `${tool.version ?? 'found'}` : `not found — optional until ${tool.neededBy}; preview works without it`)
+  add(tool.available ? (tool.note ? 'warn' : 'ok') : 'warn', tool.name, tool.available ? `${tool.version ?? 'found'}${tool.note ? ` — ${tool.note}` : ''}` : `not found — needed for ${tool.neededBy}; preview works without it`)
 }
 add('info', 'Light output', 'simulation only; no device profile or network destination is configured')
 

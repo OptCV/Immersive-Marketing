@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { evaluateScene, type Rect } from '../../core/evaluate.ts'
 import { SceneRenderer } from '../../render/renderer.ts'
 import { drawWall } from '../../render/wall.ts'
+import { sampleAmbient } from '../../lighting/ambient.ts'
+import { evaluateCinematicLinear, linearToRgb8 } from '../../lighting/cues.ts'
 import { imageCache } from '../images.ts'
 import { store, useStudio, type StudioState } from '../store.ts'
 
@@ -86,13 +88,25 @@ export function Stage() {
       if (!s.project) return
       const scene = evaluateScene(s.project, s.frame, undefined, s.inspection)
       const report = renderer.render(adCtx, scene, ad.width)
+      let rgb = scene.lighting.rgb
+      if (s.project.campaign.kind === 'flattened') {
+        // Estimated hybrid preview: sample the edges of the frame just drawn (same pure
+        // functions as the builder, without its temporal smoothing), then apply the cues.
+        const c = s.project.campaign
+        const pixels = adCtx.getImageData(0, 0, ad.width, ad.height)
+        const ambient = sampleAmbient(
+          { width: ad.width, height: ad.height, channels: 4, data: pixels.data },
+          { layout: s.project.lighting.layout, depth: s.project.lighting.sampleDepth, ...(c.video ? { activeRect: c.video.activeRect } : {}) },
+        )
+        rgb = linearToRgb8(evaluateCinematicLinear(s.project.lighting, scene.frame, { markers: s.project.markers, frameCount: c.frameCount, loop: c.loop }, s.project.lighting.layout, ambient))
+      }
       drawWall(wallCtx, {
         width: wall.width,
         height: wall.height,
         screen: { x: screen.x * dpr, y: screen.y * dpr, w: screen.w * dpr, h: screen.h * dpr },
         bezel: layout.bezel * dpr,
         layout: scene.lighting.layout,
-        rgb: scene.lighting.rgb,
+        rgb,
         lightOn: scene.lighting.enabled,
         showZones: s.showZones,
       })

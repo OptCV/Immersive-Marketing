@@ -57,7 +57,7 @@ function openSession(source: { kind: 'reference' | 'project'; id: string }, docu
     store.set({ load: { status: 'error', errors: result.errors.map(formatIssue), warnings } })
     return false
   }
-  imageCache.reset(source.kind === 'project' ? source.id : null)
+  imageCache.reset(source.kind === 'project' ? source.id : null, Number((documents.campaign as { fps?: number }).fps ?? 30))
   store.set({
     source,
     readOnly: source.kind === 'reference',
@@ -282,3 +282,60 @@ export function resetMarker(name: string): void {
 }
 
 export type { ValidatedProject }
+
+// ---------------------------------------------------------------- M3: builds, jobs, packages, video import
+
+export type JobState = {
+  id: string
+  kind: 'build' | 'import'
+  label: string
+  projectId?: string
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
+  phase: string
+  fraction: number
+  message: string
+  error?: { message: string; detail?: string }
+  result?: Record<string, unknown>
+}
+
+export type BuildSummary = { packageId: string; sourceRevision: number; mode: string; builtAt: string; frames: number; width: number; height: number; files: { path: string; bytes: number; sha256: string }[] }
+
+export type PackageInfo = { ok: boolean; errors: string[]; checks: string[]; location: string; proofLocation: string; manifest?: { packageId: string; sourceRevision: number; lighting: { mode: string; edges: number[] }; video: { frameCount: number; width: number; height: number }; poster: { frame: number }; files: { path: string; bytes: number; sha256: string }[] } }
+
+/** Start a build of the saved revision (workspace project) or of the reference. */
+export async function startBuild(source: { kind: 'reference' | 'project'; id: string }, opts: { lighting: string; quality: string }): Promise<JobState> {
+  const path = source.kind === 'reference' ? `/api/reference/${encodeURIComponent(source.id)}/builds` : `/api/projects/${encodeURIComponent(source.id)}/builds`
+  const body = await call<{ job: JobState }>(path, jsonInit('POST', opts))
+  return body.job
+}
+
+export const getJob = (id: string) => call<JobState>(`/api/jobs/${encodeURIComponent(id)}`)
+export const cancelJob = (id: string) => call<JobState>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+export const listBuilds = (sourceId: string) => call<{ builds: BuildSummary[] }>(`/api/projects/${encodeURIComponent(sourceId)}/builds`)
+export const getPackage = (packageId: string) => call<PackageInfo>(`/api/packages/${encodeURIComponent(packageId)}`)
+
+/** Poll a job until it ends. */
+export async function waitForJob(id: string, onUpdate: (job: JobState) => void, signal?: AbortSignal): Promise<JobState> {
+  for (;;) {
+    const job = await getJob(id)
+    onUpdate(job)
+    if (job.status !== 'running' || signal?.aborted) return job
+    await new Promise((r) => setTimeout(r, 400))
+  }
+}
+
+export async function importVideo(file: File, meta: { title: string; credit: string; fit: 'contain' | 'crop'; canvas: 'auto' | 'portrait' | 'landscape' }): Promise<JobState> {
+  const body = await call<{ job: JobState }>('/api/projects/import-video', {
+    method: 'POST',
+    headers: {
+      'content-type': file.type || 'application/octet-stream',
+      'x-title': encodeURIComponent(meta.title),
+      'x-asset-credit': encodeURIComponent(meta.credit),
+      'x-file-name': encodeURIComponent(file.name),
+      'x-fit': meta.fit,
+      'x-canvas': meta.canvas,
+    },
+    body: file,
+  })
+  return body.job
+}

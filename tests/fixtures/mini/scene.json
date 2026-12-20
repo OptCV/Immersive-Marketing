@@ -1,0 +1,221 @@
+{
+  "elements": [
+    {
+      "id": "environment",
+      "role": "background",
+      "z": 0,
+      "kind": "asset",
+      "visible": true,
+      "assetId": "set",
+      "fit": "cover"
+    },
+    {
+      "id": "motes-back",
+      "role": "atmosphere",
+      "z": 10,
+      "kind": "asset",
+      "visible": true,
+      "assetId": "dust",
+      "plane": "back",
+      "opacity": 0.44
+    },
+    {
+      "id": "base-shadow",
+      "role": "visualEffects",
+      "z": 20,
+      "kind": "shadow",
+      "visible": true,
+      "subjectId": "hero",
+      "binding": "anchor"
+    },
+    {
+      "id": "hero",
+      "role": "subject",
+      "z": 30,
+      "kind": "asset",
+      "visible": true,
+      "assetId": "bottle",
+      "anchor": [
+        0.5,
+        1
+      ],
+      "position": [
+        0.5,
+        0.71
+      ],
+      "fit": "contain",
+      "box": [
+        0.52,
+        0.48
+      ]
+    },
+    {
+      "id": "reflection",
+      "role": "visualEffects",
+      "z": 40,
+      "kind": "glint",
+      "visible": true,
+      "subjectId": "hero",
+      "binding": "alpha",
+      "colorSlot": "light",
+      "tracks": {
+        "progress": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 5,
+            "value": 0.08
+          },
+          {
+            "at": 13,
+            "value": 0.9
+          },
+          {
+            "at": {
+              "marker": "glintExit",
+              "offset": 0
+            },
+            "value": 1
+          },
+          {
+            "at": 25,
+            "value": 1
+          },
+          {
+            "at": 29,
+            "value": 0
+          }
+        ],
+        "opacity": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 4,
+            "value": 0.65
+          },
+          {
+            "at": 13,
+            "value": 1
+          },
+          {
+            "at": {
+              "marker": "glintExit",
+              "offset": 0
+            },
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge-trail",
+      "role": "visualEffects",
+      "z": 50,
+      "kind": "trail",
+      "visible": true,
+      "subjectId": "hero",
+      "binding": "anchor",
+      "edge": "right",
+      "peakMarker": "glintExit",
+      "attackFrames": 5,
+      "releaseFrames": 5,
+      "colorSlot": "light"
+    },
+    {
+      "id": "motes-front",
+      "role": "atmosphere",
+      "z": 60,
+      "kind": "asset",
+      "visible": true,
+      "assetId": "dust",
+      "plane": "front",
+      "opacity": 0.3
+    },
+    {
+      "id": "wordmark",
+      "role": "branding",
+      "z": 80,
+      "kind": "text",
+      "visible": true,
+      "content": "AUREL",
+      "position": [
+        0.5,
+        0.11
+      ],
+      "fontSize": 0.05,
+      "colorSlot": "type"
+    },
+    {
+      "id": "headline",
+      "role": "branding",
+      "z": 90,
+      "kind": "text",
+      "visible": true,
+      "content": "Golden Hour",
+      "position": [
+        0.5,
+        0.802
+      ],
+      "fontSize": 0.046,
+      "colorSlot": "type",
+      "tracks": {
+        "opacity": [
+          {
+            "at": 16,
+            "value": 0
+          },
+          {
+            "at": 18,
+            "value": 1
+          },
+          {
+            "at": 25,
+            "value": 1
+          },
+          {
+            "at": 29,
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cta",
+      "role": "branding",
+      "z": 100,
+      "kind": "text",
+      "visible": true,
+      "content": "Discover the collection",
+      "position": [
+        0.5,
+        0.87
+      ],
+      "fontSize": 0.018,
+      "colorSlot": "type",
+      "tracks": {
+        "opacity": [
+          {
+            "at": 16,
+            "value": 0
+          },
+          {
+            "at": 18,
+            "value": 1
+          },
+          {
+            "at": 25,
+            "value": 1
+          },
+          {
+            "at": 29,
+            "value": 0
+          }
+        ]
+      }
+    }
+  ]
+}

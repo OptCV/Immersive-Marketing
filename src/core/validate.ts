@@ -149,9 +149,8 @@ export function loadProject(docs: SourceDocuments): LoadResult {
   const campaign = campaignParsed.data
   const { frameCount } = campaign
 
-  if (campaign.kind === 'flattened') {
-    c.error('campaign.json', undefined, 'kind', 'flattened video sources are imported by the media pipeline (T06) and cannot be previewed as layers')
-  }
+  if (campaign.kind === 'flattened' && !campaign.video) c.error('campaign.json', undefined, 'video', 'is required for a flattened source')
+  if (campaign.kind === 'layered' && campaign.video) c.error('campaign.json', undefined, 'video', 'is only allowed on flattened sources')
   for (const member of ['scene', 'lighting'] as const) {
     const problem = relativePathProblem(campaign[member])
     if (problem) c.error('campaign.json', undefined, member, describePathProblem(problem))
@@ -295,6 +294,24 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     }
   }
 
+  // ---- flattened video sources
+  if (campaign.video) {
+    const asset = assets[campaign.video.assetId]
+    if (!asset) c.error('campaign.json', undefined, 'video.assetId', `refers to missing asset ${campaign.video.assetId}`)
+    else if (!('path' in asset) || asset.mediaType !== 'video/mp4') c.error('campaign.json', undefined, 'video.assetId', 'must refer to a project-local video/mp4 file')
+    else if (asset.width !== campaign.canvas.width || asset.height !== campaign.canvas.height) c.error('campaign.json', asset.id, 'width', 'and height must equal the canvas of the normalized video')
+    const [x, y, w, h] = campaign.video.activeRect
+    if (x + w > 1.000001 || y + h > 1.000001) c.error('campaign.json', undefined, 'video.activeRect', 'must lie inside the canvas')
+  }
+  if (campaign.kind === 'flattened' && elements.length > 0) {
+    c.error('scene.json', undefined, 'elements', 'must be empty for a flattened source: its artwork is baked into the video and cannot be separated into layers')
+  }
+  for (const el of elements) {
+    if (el.kind !== 'asset') continue
+    const a = assets[el.assetId]
+    if (a && 'path' in a && a.mediaType === 'video/mp4') c.error('scene.json', el.id, 'assetId', 'refers to a video; videos are only used as the input of a flattened source')
+  }
+
   // ---- cues
   let lighting: CueDocument | undefined
   const cueEnvelope = cueEnvelopeSchema.safeParse(docs.cues)
@@ -335,7 +352,7 @@ export function loadProject(docs: SourceDocuments): LoadResult {
     lighting = { ...env, cues }
   }
 
-  if (resolved.length === 0 && sceneEnvelope.success) c.warn('scene.json', undefined, 'elements', 'is empty; the ad will show a black frame')
+  if (resolved.length === 0 && sceneEnvelope.success && campaign.kind === 'layered') c.warn('scene.json', undefined, 'elements', 'is empty; the ad will show a black frame')
 
   if (c.errors.length > 0 || !lighting) return fail()
 

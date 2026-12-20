@@ -84,6 +84,30 @@ For hardware mode, use a short-lived local session tied to the current package, 
 
 Implemented in M2 (`src/server/app.ts`, `src/server/workspace.ts`): `GET/POST /api/projects` (POST takes a `brief`, `fromReference` or `documents` with optional `assetsFrom`), `GET/PUT /api/projects/:id` with `expectedRevision` and 409 `currentRevision`, `POST /api/projects/:id/duplicate` and `POST /api/projects/:id/assets` (raw image body, `x-asset-credit` and `x-file-name` headers, 20 MB). Every non-GET request must carry `x-immersive-client: studio`; a foreign page cannot add it without a CORS preflight, which is never granted. JSON bodies are limited to 2 MB.
 
+Implemented in M3 (`src/server/media-routes.ts`, `src/build/`): `POST /api/projects/:id/builds` and `POST /api/reference/:id/builds` (`{ lighting, quality }`; snapshot of the saved revision; 409 while another job runs), `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/projects/:id/builds`, `GET /api/packages/:id` (verification report), `GET /api/packages/:id/files/:file` (the four named members only, single byte ranges), `GET /api/packages/:id/proof/:file` and `POST /api/projects/import-video` (raw body streamed to disk with a 500 MB cap; `x-title`, `x-asset-credit`, `x-file-name`, `x-fit`, `x-canvas`). Project assets are served with byte ranges for video seeking.
+
+### Frame capture (M3)
+
+`src/build/capture.ts` starts a loopback server on an ephemeral port that serves a separate capture page (`src/studio/capture.html` → `src/capture/main.ts`) plus a job API protected by a random per-run token. The page runs the same `loadProject`, `evaluateScene`, `SceneRenderer` and `drawWall` as the Studio. It waits for fonts and preloads every image, renders integer frames at full resolution, and POSTs raw RGBA one frame at a time. The builder writes each frame to FFmpeg's stdin and answers only after the pipe drains, so one frame is in flight. The browser is the installed Edge or Chrome, launched headless through `playwright-core` with GPU off and an sRGB color profile. The capture bundle is rebuilt into `.cache/capture-bundle` only when renderer sources change; their hash is the *renderer version*. The approval sheet is composed by the same page from decoded package frames and the compiled track.
+
+### Build pipeline and cache (M3)
+
+The Studio service runs each build in a short-lived worker process (`src/build/worker.ts`, newline-delimited JSON over stdin and stdout; D31). The `build-ad` CLI is itself a separate process.
+
+
+`buildPackage` (`src/build/pipeline.ts`): preflight → video → verify (ffprobe frame count, size, rate, zero start, silence) → decode and sample → compile → poster (clean, from the encoded video) → proofs → manifest → verify the staged package → publish by renaming staging into `packages/` and `proofs/`. A failure or cancel removes only its staging folder; a published id is never overwritten. The video cache (`workspace/cache/video/<key>.mp4`) key covers the renderer version, browser version, FFmpeg version, encoder settings, all visual campaign fields (canvas, timing, seed, markers, palette, assets) except id, revision and title, `scene.json`, and the SHA-256 of every file asset. `cues.json` is deliberately excluded, so a cue-only edit reuses the video while a marker edit re-renders it. Encoding: libx264, CRF 18 (final) or 23 (draft), no B-frames, GOP 30, yuv420p, BT.709 limited tags, `+faststart`, bit-exact muxing, no metadata.
+
+### Player service and device boundary (M4)
+
+`bun run play-ad` (`scripts/play-ad.ts` → `src/server/player-server.ts`) is a separate loopback service for the display computer, default `http://127.0.0.1:4320`. It serves the built `player.html` (`src/player/main.ts`), the installed packages and a same-origin WebSocket, and it reuses the Studio's guards (loopback Host and Origin, the write header, no CORS, a CSP in production). WebSocket upgrades also need a loopback Origin.
+
+- **Store** (`src/server/player-store.ts`): `packages/<id>/` (verified copies), `active.json` (active package plus a history of known-good ones, replaced atomically), `profiles/`, `device.json` (selected profile), `staging/`. Startup verifies the active package and falls back through the history.
+- **Routes:** `GET /api/player/state`, `POST /api/player/activate` (verify, then switch; 422 keeps the current package), `POST /api/player/profile`, `POST /api/player/inject` (simulation only: delay or failure), `GET /api/player/simulator`, `GET /api/player/packages/:id/files/:file` (the four members, byte ranges).
+- **WebSocket `/api/player/ws`:**
+  - Client → service: `claim` (optional `takeover`), `frame { epoch, seq, frame, state: playing|paused|stalled }`, `pattern { epoch, seq, pattern: edges|travel, step }`, `settings { brightness }`, `stop`, `resume`. Messages are validated strictly with Zod.
+  - Service → client: `hello`, `owner` / `busy` / `owner-changed`, `status` (every 0.5 s while not running, or when status changes), `sim` (newest received LED bytes, at most about 15 per second).
+- **Devices** (`src/devices/`): `DeviceHub` (one owning window, epoch gate, track or pattern selection, mapping, stall dimming, blackout on stop or release; a new owner starts a running session), `LatestFrameSender` (one in flight, one waiting, newest wins, stops after five consecutive failures), `SimulatedReceiver`. Only this boundary may address light output; T10 adds the DDP sink here.
+
 ## File safety and failure recovery
 
 - Keep trusted examples read-only. Use a configurable, app-owned local working directory for campaigns, staging, package revisions, profiles and logs. Keep it out of version control and outside the static web root. Avoid absolute source paths in portable files.

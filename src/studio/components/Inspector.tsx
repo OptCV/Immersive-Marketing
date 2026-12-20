@@ -120,7 +120,14 @@ function ProjectInfo({ project }: { project: ValidatedProject }) {
         <Field label="Duration">
           {c.frameCount} frames · {formatTimecode(c.frameCount, c.fps)} · {c.loop ? 'loops' : 'plays once'}
         </Field>
-        <Field label="Seed">{c.seed}</Field>
+        <Field label="Kind">{c.kind === 'flattened' ? 'flattened video' : 'layered'}</Field>
+        {c.video && (
+          <Field label="Input video">
+            {c.video.original ? `${c.video.original.name || 'video'} · ${c.video.original.width}×${c.video.original.height} · ${c.video.original.seconds.toFixed(2)} s · ` : ''}
+            {c.video.fit === 'contain' ? 'fitted inside (padding is never sampled for light)' : 'cropped to fill'}
+          </Field>
+        )}
+        {c.kind === 'layered' && <Field label="Seed">{c.seed}</Field>}
         <Field label="Lighting">
           {project.lighting.mode} (final build) · {project.lighting.layout.join(' / ')} zones
         </Field>

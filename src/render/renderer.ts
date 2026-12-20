@@ -13,7 +13,8 @@ export type RenderReport = { text: TextReport[]; ms: number; missingImages: stri
 
 /** Supplies decoded project-local images by relative path. Loading and I/O stay outside the renderer. */
 export type ImageSource = {
-  get(ref: ImageRef): (CanvasImageSource & { width: number; height: number }) | undefined
+  /** For a video asset, `frame` is the integer frame wanted; the source may return its latest decoded frame. */
+  get(ref: ImageRef, frame?: number): (CanvasImageSource & { width: number; height: number }) | undefined
 }
 
 const NO_IMAGES: ImageSource = { get: () => undefined }
@@ -72,6 +73,15 @@ export class SceneRenderer {
             ctx.globalAlpha = op.opacity
             ctx.drawImage(img, op.rect.x, op.rect.y, op.rect.w, op.rect.h)
           })
+          break
+        }
+        case 'video': {
+          const img = this.images.get(op.video, op.frame)
+          if (!img) {
+            missingImages.push(op.video.path)
+            break
+          }
+          ctx.drawImage(img, op.rect.x, op.rect.y, op.rect.w, op.rect.h)
           break
         }
         case 'goldDust':

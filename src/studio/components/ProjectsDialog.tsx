@@ -10,7 +10,10 @@ import {
   listProjects,
   loadReference,
   openProject,
+  importVideo,
+  waitForJob,
   type BriefEntry,
+  type JobState,
   type ProjectList,
 } from '../api.ts'
 import { store, useStudio } from '../store.ts'
@@ -173,6 +176,8 @@ export function ProjectsDialog() {
             </ul>
           </section>
 
+          <ImportVideo onDone={async (id) => { if (!confirmDiscard()) return; store.set({ dirty: false }); if (await openProject(id)) close() }} />
+
           <section aria-labelledby="new-head">
             <h3 id="new-head">New from template · fragrance-window v1</h3>
             <div className="brief-picker" role="group" aria-label="Start from a sample brief">
@@ -263,5 +268,86 @@ export function ProjectsDialog() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Import a finished MP4 as a flattened project: validated, normalized locally, labeled flattened. */
+function ImportVideo({ onDone }: { onDone: (projectId: string) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [title, setTitle] = useState('')
+  const [credit, setCredit] = useState('')
+  const [fit, setFit] = useState<'contain' | 'crop'>('contain')
+  const [format, setFormat] = useState<'auto' | 'portrait' | 'landscape'>('auto')
+  const [job, setJob] = useState<JobState | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const running = job?.status === 'running'
+  return (
+    <section aria-labelledby="import-head">
+      <h3 id="import-head">Import finished video (flattened)</h3>
+      <p className="muted small">
+        A finished MP4 or MOV can get wall light right away. It becomes a <strong>flattened</strong> project: its layers cannot be separated, and nothing behind the product is reconstructed.
+        The original file is kept unchanged; audio is dropped (silent playback). Up to 120 s and 500 MB.
+      </p>
+      <form
+        className="brief-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!file) return setError('Choose a video file.')
+          setError(null)
+          void (async () => {
+            try {
+              const started = await importVideo(file, { title, credit, fit, canvas: format })
+              setJob(started)
+              const done = await waitForJob(started.id, setJob)
+              if (done.status === 'succeeded') await onDone(String(done.result?.projectId))
+            } catch (err) {
+              setError((err as Error).message)
+            }
+          })()
+        }}
+      >
+        <label className="wide">
+          Video file <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" aria-label="Video file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={running} />
+        </label>
+        <label>
+          Title <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} aria-label="Video title" />
+        </label>
+        <label>
+          Credit <input value={credit} onChange={(e) => setCredit(e.target.value)} required maxLength={500} aria-label="Video credit" placeholder="Source or license note" />
+        </label>
+        <label>
+          Fit
+          <select value={fit} onChange={(e) => setFit(e.target.value as 'contain' | 'crop')} aria-label="Video fit">
+            <option value="contain">Contain: whole picture, black padding (not sampled)</option>
+            <option value="crop">Crop: fill the screen, cut the edges</option>
+          </select>
+        </label>
+        <label>
+          Screen
+          <select value={format} onChange={(e) => setFormat(e.target.value as 'auto' | 'portrait' | 'landscape')} aria-label="Video screen">
+            <option value="auto">Match the video</option>
+            <option value="portrait">Portrait 1080 × 1920</option>
+            <option value="landscape">Landscape 1920 × 1080</option>
+          </select>
+        </label>
+        <div className="wide form-actions">
+          <button type="submit" className="button" disabled={running}>
+            Import video
+          </button>
+        </div>
+      </form>
+      {job && (
+        <div className={`job job-${job.status}`} role="status" aria-live="polite">
+          <progress max={1} value={job.fraction} aria-label="Import progress" />
+          <span>{job.status === 'running' ? `${Math.round(job.fraction * 100)}% · ${job.message}` : job.status === 'succeeded' ? 'Imported' : job.message}</span>
+          {job.error?.detail && <pre className="error">{job.error.detail.split('\n').slice(-3).join('\n')}</pre>}
+        </div>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }

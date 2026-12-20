@@ -1,6 +1,6 @@
-# Designer guide · M2
+# Designer guide · M2–M3
 
-How to make a new campaign from the reusable `fragrance-window` template, edit it safely and keep the original intact. Rendering and export arrive in M3; this guide covers the source preview.
+How to make a new campaign from the reusable `fragrance-window` template, edit it safely, keep the original intact, and export it for playback.
 
 ## Start the Studio
 
@@ -89,3 +89,22 @@ bun run validate-ad .\workspace\projects\aurel-blue
 ```
 
 Errors name the file, element and field, for example `scene.json · reflection · subjectId refers to missing element hero`.
+
+## Exporting a package
+
+Save first: an export always uses the **saved revision** shown in the Export dialog, never unsaved edits.
+
+1. **Export** in the toolbar. Choose the lighting: **Hybrid** (recommended: light sampled from the rendered video plus your cues), **Cinematic** (only your cues) or **Ambient** (only the video's edges). **Final** quality for delivery, **Draft** for quick checks.
+2. **Export package**. Progress shows each step (capture, verify, sampling, poster, proofs). **Cancel export** stops it; nothing is published and earlier packages are untouched. AUREL takes about 80 s at 1080 × 1920. After a cue-only change the video is reused and an export takes a few seconds.
+3. Review the result in the dialog: the **clean exported video** (no simulated wall light), the poster, the **approval sheet** (the simulated wall at 0, 4, 6, 8.5 and 11.97 s, labels outside the ad), the files with their checksums and the **location** (Copy path). Every package stays listed and is never overwritten.
+
+From PowerShell: `bun run build-ad .\workspace\projects\<id> --lighting hybrid` and `bun run inspect-ad <package folder>`. A package is exactly `manifest.json`, `video.mp4` (silent, 30 fps), `lighting.rgb` and `poster.webp`; the approval sheet is in `workspace\proofs\<package-id>\`.
+
+## Importing a finished video
+
+**Projects → Import finished video**: choose an MP4 or MOV (up to 120 s, 500 MB), a title and a credit, and how to fit it:
+
+- **Contain** shows the whole picture with black padding. The padding is never sampled for light.
+- **Crop** fills the screen and cuts the edges.
+
+The result is a **flattened** project. Its layers cannot be separated, so the product, text and effects cannot be hidden or replaced, and nothing behind the product is reconstructed. You can add wall-light cues, preview the estimated light (taken from the video's edges) and export. The original file is kept unchanged and the audio is dropped (playback is silent).

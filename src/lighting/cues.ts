@@ -80,12 +80,20 @@ export function cueSpatial(cue: Cue, zone: Zone, state: CueState): number {
   return rangeWeight(u, from, to, easing)
 }
 
-/** Linear-light zone colors for one frame (N × 3 floats). */
-export function evaluateCinematicLinear(doc: CueDocument, frame: number, ctx: CueContext, layout: EdgeLayout = doc.layout): Float32Array {
+/**
+ * Linear-light zone colors for one frame (N × 3 floats). Cinematic mode starts
+ * from the authored base color; hybrid passes the ambient sample as `start`.
+ */
+export function evaluateCinematicLinear(doc: CueDocument, frame: number, ctx: CueContext, layout: EdgeLayout = doc.layout, start?: Float32Array): Float32Array {
   const zones = zonesFor(layout)
   const out = new Float32Array(zoneCount(layout) * 3)
-  const base = hexToLinear(doc.baseColor)
-  for (let i = 0; i < zones.length; i++) out.set(base, i * 3)
+  if (start) {
+    if (start.length !== out.length) throw new Error(`ambient sample has ${start.length / 3} zones; the layout has ${out.length / 3}`)
+    out.set(start)
+  } else {
+    const base = hexToLinear(doc.baseColor)
+    for (let i = 0; i < zones.length; i++) out.set(base, i * 3)
+  }
   // doc.cues is already sorted by ascending priority, then id: higher priority applies last.
   for (const cue of doc.cues) {
     const state = cueState(cue, frame, ctx)
@@ -112,6 +120,26 @@ export function linearToRgb8(linear: Float32Array, out = new Uint8Array(linear.l
 
 export function evaluateCinematicFrame(doc: CueDocument, frame: number, ctx: CueContext): Uint8Array {
   return linearToRgb8(evaluateCinematicLinear(doc, frame, ctx))
+}
+
+export type LightingMode = 'ambient' | 'cinematic' | 'hybrid'
+
+/**
+ * Compile a full track, frame-major RGB8. Ambient and hybrid need one linear
+ * ambient sample per frame (already smoothed). Device corrections never apply here.
+ */
+export function compileTrack(doc: CueDocument, ctx: CueContext, mode: LightingMode, ambient?: readonly Float32Array[]): Uint8Array {
+  if (mode !== 'cinematic' && (!ambient || ambient.length !== ctx.frameCount)) {
+    throw new Error(`${mode} lighting needs ${ctx.frameCount} ambient samples, got ${ambient?.length ?? 0}`)
+  }
+  const stride = zoneCount(doc.layout) * 3
+  const track = new Uint8Array(stride * ctx.frameCount)
+  for (let f = 0; f < ctx.frameCount; f++) {
+    const target = track.subarray(f * stride, (f + 1) * stride)
+    const linear = mode === 'ambient' ? ambient![f]! : evaluateCinematicLinear(doc, f, ctx, doc.layout, mode === 'hybrid' ? ambient![f] : undefined)
+    linearToRgb8(linear, target)
+  }
+  return track
 }
 
 /** All frames of a cinematic track, frame-major RGB8. */

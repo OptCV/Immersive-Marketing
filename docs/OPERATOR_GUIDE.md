@@ -1,0 +1,73 @@
+# Operator guide · M4 (simulation)
+
+How to install an approved package on a display computer, play it offline, check the light around the screen in simulation, and recover from problems. Physical LED output (WLED/DDP) arrives in T10; until then **no network packets are ever sent**. The field checklist is in [TESTING.md](TESTING.md#field-pilot-f01) and needs separate authorization.
+
+## What the display computer needs
+
+- Windows 11, [Bun](https://bun.com/docs), Microsoft Edge (or Chrome), and a copy of this application folder with `node_modules` installed and the player page built (`bun run build`).
+- **Not needed:** campaign sources, the Studio, Vite, FFmpeg, internet. If ffprobe is present, activation also decodes-checks the video; otherwise it relies on the SHA-256 digests in the manifest.
+
+## Transfer a package
+
+A package is one folder from the workstation's `workspace\packages\<package-id>\` containing exactly `manifest.json`, `video.mp4`, `lighting.rgb` and `poster.webp`. Copy the whole folder (USB stick or network share). Check it on either computer:
+
+```powershell
+bun run inspect-ad "E:\transfer\aurel-golden-r1-hybrid-20261220-013836-1c74"
+```
+
+## Install and play
+
+```powershell
+bun run play-ad "E:\transfer\aurel-golden-r1-hybrid-20261220-013836-1c74" --simulate
+```
+
+`play-ad` verifies the package (file set, manifest, sizes, SHA-256), copies it into the player folder (`workspace\player\packages\`, or `--player-root <dir>` / `$env:IMMERSIVE_PLAYER_ROOT`), verifies the copy, and switches the active package atomically. **If verification fails, nothing changes:** the previous package keeps playing. On first start it installs the two reference simulation profiles (`virtual-100` selected, `reversed-200` available); use `--profile <file>` for your own.
+
+Then open:
+
+| Page | URL | For |
+| --- | --- | --- |
+| Review | `http://127.0.0.1:4320/player.html` | operator checks: wall simulation, LED strip, profiles, patterns, offset, failure tests |
+| Kiosk | `http://127.0.0.1:4320/player.html?kiosk=1` | the screen customers see: the clean ad only |
+
+Restarting without a package (`bun run play-ad --simulate`) plays the last active package. If that package is missing or damaged, the player falls back to the most recent package that still verifies, or waits with a black kiosk screen (never an error message for customers). Ctrl+C stops the player and blacks out the output.
+
+## Kiosk and operator exit
+
+- The kiosk shows only the video: no controls, wall, cursor or diagnostics.
+- **Operator exit: Ctrl+Shift+X** returns to the review page. Escape only leaves browser fullscreen.
+- For a true fullscreen kiosk window: `& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk "http://127.0.0.1:4320/player.html?kiosk=1" --edge-kiosk-type=fullscreen --no-first-run`. Leave Edge kiosk mode with Alt+F4.
+
+## Review page
+
+- **Playback:** play/pause (Space), ±1 frame, seek. The frame readout shows the *epoch*, which advances at every seek, loop or resync so late light messages are ignored.
+- **Installed packages:** pick one and **Activate**; a package that fails verification is refused with the reason and the current one keeps playing.
+- **Installation (simulated):** profile (LED counts, LED 0 position and wiring direction, brightness ceiling, gains), brightness, and the timing **offset** in ms (positive = later light sample; for lead/lag correction measured on site).
+- **Calibration patterns:** *Corners* lights top red, right green, bottom blue, left white; *Travel* runs one point clockwise around the screen. On the simulated strip the ring marks LED 0 and the arrow the wiring direction; on site, compare them with the real strip from the front.
+- **Simulated receiver:** the mapped bytes the controller would receive (shown ×(255÷cap) so dim values are visible), with sent / replaced / failed counters. *Replaced* counts frames skipped because a newer one arrived: light never queues behind the video.
+- **Output and failure injection:** add transport delay or force failures to rehearse. A failed transport shows *Light output failed* and the video keeps playing; fix the cause and press **Resume output**. **Stop output** blacks out the strip.
+- Only one window controls the light. A second window shows **Take over the lights**; nothing switches silently.
+
+## Start automatically with Windows (manual, optional)
+
+The application never changes startup settings itself. If the installation is authorized for unattended use, an administrator can:
+
+1. Create `C:\ImmersivePlayer\start-player.ps1`:
+   ```powershell
+   Set-Location "D:\ImmersiveStudio"          # the application folder
+   bun run play-ad --simulate --no-build
+   ```
+2. Task Scheduler → *Create Task* → trigger **At log on** of the display account → action `pwsh.exe -NoProfile -WindowStyle Hidden -File C:\ImmersivePlayer\start-player.ps1`; enable *Restart if the task fails*.
+3. A second task (or a Startup-folder shortcut), delayed 15 s, opening Edge in kiosk mode with the URL above.
+4. Test by signing out and in. Record what was configured in the installation's field record.
+
+## Recovery
+
+| Symptom | What happens | What to do |
+| --- | --- | --- |
+| New package damaged in transfer | Activation refused; previous package keeps playing | Copy it again, `inspect-ad`, retry |
+| Active package deleted or corrupted | On start, last valid package plays; otherwise black kiosk | Reinstall with `play-ad <folder> --simulate` |
+| Lighting track unreadable | Video plays, light off, warning on the review page | Reinstall the package |
+| Light transport slow | Frames are replaced, never queued; video unaffected | Check the link |
+| Light transport failing | *Light output failed*; video unaffected | Fix, then **Resume output** |
+| Port 4320 in use | `play-ad` explains and exits | Stop the other player or use `--port` |

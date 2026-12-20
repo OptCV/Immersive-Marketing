@@ -41,7 +41,12 @@ describe('module boundaries', () => {
   test('no source file references remote resources or device APIs', () => {
     for (const file of files(SRC)) {
       const text = readFileSync(file, 'utf8')
-      expect(text).not.toMatch(/getUserMedia|new WebSocket|\bdgram\b|createSocket/)
+      expect(text).not.toMatch(/getUserMedia|\bdgram\b|createSocket/)
+      // The only socket is the player page's same-origin link to its local service.
+      if (/new WebSocket/.test(text)) {
+        expect(file.replaceAll('\\', '/')).toEndWith('src/player/main.ts')
+        expect(text).toMatch(/new WebSocket\(`\$\{location\.protocol === 'https:' \? 'wss' : 'ws'\}:\/\/\$\{location\.host\}\/api\/player\/ws`\)/)
+      }
       expect(text).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z]/i)
     }
   })

@@ -26,7 +26,8 @@ async function settle(page: Page, frame?: number) {
     { timeout: 10_000 },
   )
   // Two animation frames so a scheduled redraw after the last state change has landed.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+  // Two animation frames, with a timer fallback: background tabs throttle rAF and must never hang the suite.
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(null))); setTimeout(() => r(null), 250) }))
 }
 
 async function seek(page: Page, frame: number) {

@@ -48,7 +48,7 @@ export type StudioState = {
   save: SaveState
   /** Why the last edit was refused, if it was. */
   editError: string | null
-  dialog: 'none' | 'projects'
+  dialog: 'none' | 'projects' | 'export'
   /** Bumped when an imported image finishes loading, to trigger a redraw. */
   assetsVersion: number
   assetErrors: Record<string, string>

@@ -33,6 +33,12 @@ export function LayersPanel() {
           <span className="muted small">title · palette</span>
         </button>
       </div>
+      {project.campaign.kind === 'flattened' && (
+        <p className="flattened-note" role="note">
+          <strong>Flattened video.</strong> The artwork is baked into one video, so background, atmosphere, product, effects and branding cannot be separated, hidden or
+          replaced. You can author wall-light cues, use ambient light sampled from the video, and export.
+        </p>
+      )}
       <ul className="role-list">
         {ROLE_ORDER.map((role) => {
           const items = itemsFor(role)

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { resolve } from 'node:path'
 
 const apiPort = Number(process.env.IMMERSIVE_PORT ?? 4317)
 
@@ -11,6 +12,10 @@ export default defineConfig({
     outDir: '../../dist',
     emptyOutDir: true,
     sourcemap: true,
+    // Two pages: the Studio and the builder's capture page (same renderer, no editor).
+    rollupOptions: {
+      input: { index: resolve(import.meta.dirname, 'src/studio/index.html'), capture: resolve(import.meta.dirname, 'src/studio/capture.html'), player: resolve(import.meta.dirname, 'src/studio/player.html') },
+    },
   },
   server: {
     host: '127.0.0.1',
