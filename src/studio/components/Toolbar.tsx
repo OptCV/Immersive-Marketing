@@ -1,5 +1,6 @@
 import { checkHealth, openInitial, openProject, redo, saveAsCopy, saveProject, undo } from '../api.ts'
 import { actions, store, useStudio } from '../store.ts'
+import { NEUTRAL_VIEWER } from '../../core/evaluate.ts'
 import { LightIcon, ScreenIcon, ZonesIcon } from './icons.tsx'
 
 export function Toolbar() {
@@ -162,6 +163,7 @@ export function StageBar() {
       <button type="button" className={`button toggle ${showZones ? 'is-on' : ''}`} aria-pressed={showZones} onClick={() => store.set({ showZones: !showZones })}>
         <ZonesIcon /> Zones
       </button>
+      <ViewerControls />
       <div className="segmented" role="group" aria-label="Zoom">
         <button type="button" aria-pressed={zoom === 'fit'} onClick={() => store.set({ zoom: 'fit' })}>
           Fit
@@ -170,6 +172,40 @@ export function StageBar() {
           100%
         </button>
       </div>
+    </div>
+  )
+}
+
+/** Simulated viewer (T11): position and proximity for previewing interaction. Never saved. */
+function ViewerControls() {
+  const viewer = useStudio((s) => s.viewer)
+  const set = (patch: Partial<typeof viewer>) => store.set((s) => ({ viewer: { ...s.viewer, present: true, ...patch } }))
+  return (
+    <div className="viewer-controls" role="group" aria-label="Simulated viewer">
+      <button
+        type="button"
+        className={`button toggle ${viewer.present ? 'is-on' : ''}`}
+        aria-pressed={viewer.present}
+        title="Preview a viewer's position and distance (temporary; never saved or exported)"
+        onClick={() => store.set({ viewer: viewer.present ? NEUTRAL_VIEWER : { ...NEUTRAL_VIEWER, present: true } })}
+      >
+        Viewer
+      </button>
+      {viewer.present && (
+        <>
+          <label className="viewer-slider">
+            x
+            <input type="range" min={0} max={1} step={0.01} value={viewer.x} aria-label="Viewer position" onChange={(e) => set({ x: Number(e.target.value) })} />
+          </label>
+          <label className="viewer-slider">
+            near
+            <input type="range" min={0} max={1} step={0.01} value={viewer.proximity} aria-label="Viewer proximity" onChange={(e) => set({ proximity: Number(e.target.value) })} />
+          </label>
+          <button type="button" className="button" aria-label="Reset viewer" title="Reset viewer (back to the authored frame)" onClick={() => store.set({ viewer: NEUTRAL_VIEWER })}>
+            Reset
+          </button>
+        </>
+      )}
     </div>
   )
 }

@@ -31,6 +31,13 @@ export type Track = { packageId: string; bytes: Uint8Array; layout: EdgeLayout; 
 /** Dim level for stalls (conservative, never a flash). */
 export const STALL_DIM = 0.3
 
+/** An armed physical sink (DDP). Opt-in, one at a time, disarmed on any doubt. */
+export type PhysicalSink = LightSink & { destination: { host: string; port: number }; close(): void; packetsSent: number }
+
+export type PhysicalStatus =
+  | { armed: false; lastDisarm: string | null }
+  | { armed: true; destination: string; loopback: boolean; since: number; lastFrameAt: number; state: string; sent: number; failed: number; packets: number; lastError?: string }
+
 export type HubStatus = {
   owner: string | null
   profileId: string
@@ -43,6 +50,7 @@ export type HubStatus = {
   mode: 'track' | 'pattern' | 'idle'
   dropped: { stale: number; invalid: number; notOwner: number }
   sender: SenderStats
+  physical: PhysicalStatus
 }
 
 export class DeviceHub {
@@ -54,6 +62,8 @@ export class DeviceHub {
   private stopped = false
   private mode: HubStatus['mode'] = 'idle'
   private dropped = { stale: 0, invalid: 0, notOwner: 0 }
+  private physical: { sink: PhysicalSink; sender: LatestFrameSender; since: number; lastFrameAt: number } | null = null
+  private lastDisarm: string | null = null
 
   constructor(
     private sink: LightSink,
@@ -81,6 +91,8 @@ export class DeviceHub {
   claim(clientId: string, takeover = false): 'owner' | 'busy' {
     if (this.owner && this.owner !== clientId && !takeover) return 'busy'
     const newSession = this.owner !== clientId
+    // A takeover never inherits armed physical output: the new window must arm again.
+    if (newSession && this.owner && this.physical) void this.disarm('another window took over')
     this.owner = clientId
     this.gate.reset()
     if (newSession) {
@@ -95,6 +107,7 @@ export class DeviceHub {
     if (this.owner !== clientId) return
     this.owner = null
     await this.blackout()
+    await this.disarm('the controlling window closed')
   }
 
   /** Returns a reply for the client, if any. Never throws for bad input. */
@@ -124,6 +137,7 @@ export class DeviceHub {
         // Operator action after a stop or a transport failure: frames flow again.
         this.stopped = false
         this.sender.reset()
+        this.physical?.sender.reset()
         this.gate.reset()
         return { type: 'resumed' }
       case 'frame': {
@@ -140,7 +154,7 @@ export class DeviceHub {
         const logical = this.track.bytes.subarray(msg.frame * stride, (msg.frame + 1) * stride)
         const level = msg.state === 'stalled' ? STALL_DIM : 1
         this.mode = 'track'
-        this.sender.submit(mapFrame(logical, this.track.layout, this.profile, this.brightness * level), msg)
+        this.submit(mapFrame(logical, this.track.layout, this.profile, this.brightness * level), msg)
         return null
       }
       case 'pattern': {
@@ -151,10 +165,46 @@ export class DeviceHub {
         if (this.stopped) return null
         const layout = this.track?.layout ?? this.profile.edgeCounts
         this.mode = 'pattern'
-        this.sender.submit(mapFrame(testPattern(msg.pattern, layout, msg.step), layout, this.profile, this.brightness), { epoch: msg.epoch, seq: msg.seq, frame: msg.step })
+        this.submit(mapFrame(testPattern(msg.pattern, layout, msg.step), layout, this.profile, this.brightness), { epoch: msg.epoch, seq: msg.seq, frame: msg.step })
         return null
       }
     }
+  }
+
+  /** The same capped bytes go to the simulator and, when armed, to the physical sink. */
+  private submit(bytes: Uint8Array, meta: { epoch: number; seq: number; frame: number }): void {
+    this.sender.submit(bytes, meta)
+    if (this.physical) {
+      this.physical.sender.submit(bytes, meta)
+      this.physical.lastFrameAt = Date.now()
+    }
+  }
+
+  /** Arm physical output (explicit operator action). Requires an owning window. */
+  arm(sink: PhysicalSink): void {
+    if (!this.owner) throw new Error('No player window controls the light; open the review page first')
+    if (this.physical) throw new Error('Physical output is already armed')
+    this.physical = { sink, sender: new LatestFrameSender(sink), since: Date.now(), lastFrameAt: Date.now() }
+    this.lastDisarm = null
+  }
+
+  get armed(): boolean {
+    return this.physical !== null
+  }
+
+  /** Last time a frame was handed to the physical sink (for session expiry). */
+  get physicalLastFrameAt(): number | null {
+    return this.physical?.lastFrameAt ?? null
+  }
+
+  /** Disarm with a best-effort blackout, then close the socket. Safe to call twice. */
+  async disarm(reason: string): Promise<void> {
+    const p = this.physical
+    if (!p) return
+    this.physical = null
+    this.lastDisarm = reason
+    await p.sender.stop(blackFrame(this.leds), { epoch: 0, seq: 0, frame: -1 })
+    p.sink.close()
   }
 
   /** Best-effort blackout and stop. The video is never affected. */
@@ -162,6 +212,7 @@ export class DeviceHub {
     this.stopped = true
     this.mode = 'idle'
     await this.sender.stop(blackFrame(this.leds), { epoch: 0, seq: 0, frame: -1 })
+    if (this.physical) await this.physical.sender.stop(blackFrame(this.leds), { epoch: 0, seq: 0, frame: -1 })
   }
 
   status(): HubStatus {
@@ -178,6 +229,20 @@ export class DeviceHub {
       mode: this.mode,
       dropped: { ...this.dropped },
       sender: { ...s },
+      physical: this.physical
+        ? {
+            armed: true,
+            destination: `${this.physical.sink.destination.host}:${this.physical.sink.destination.port}`,
+            loopback: this.physical.sink.destination.host.startsWith('127.'),
+            since: this.physical.since,
+            lastFrameAt: this.physical.lastFrameAt,
+            state: this.physical.sender.stats.state,
+            sent: this.physical.sender.stats.sent,
+            failed: this.physical.sender.stats.failed,
+            packets: this.physical.sink.packetsSent,
+            ...(this.physical.sender.stats.lastError ? { lastError: this.physical.sender.stats.lastError } : {}),
+          }
+        : { armed: false, lastDisarm: this.lastDisarm },
     }
   }
 }

@@ -81,6 +81,23 @@
               <button type="button" id="takeover" hidden>Take over the lights</button>
             </div>
           </section>
+          <section aria-labelledby="h-ddp">
+            <h2 id="h-ddp">Physical output (DDP)</h2>
+            <p class="small muted">Unarmed at start. Needs a profile with transport “ddp”, a destination and explicit arming. Brightness is capped by the profile.</p>
+            <div class="row">
+              <label>Controller IPv4 <input type="text" id="ddp-host" inputmode="decimal" placeholder="192.168.1.50" size="14" /></label>
+              <label>Port <input type="number" id="ddp-port" min="1" max="65535" value="4048" /></label>
+              <button type="button" id="ddp-save">Save destination</button>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="ddp-confirm" /> Power, wiring and brightness ceiling checked</label>
+            </div>
+            <div class="row">
+              <button type="button" id="ddp-arm">Arm output</button>
+              <button type="button" id="ddp-disarm">Disarm</button>
+            </div>
+            <p id="ddp-status" class="small" role="status">Unarmed</p>
+          </section>
           <p id="warning" role="alert"></p>
           <p class="small muted">Kiosk exit: Ctrl+Shift+X. The simulated wall shows timing and direction only.</p>
         </aside>

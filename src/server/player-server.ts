@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono'
 import type { InstallationProfile } from '../core/profile.ts'
 import { DeviceHub } from '../devices/hub.ts'
 import { SimulatedReceiver } from '../devices/simulator.ts'
+import { DdpSink } from '../devices/ddp.ts'
 import { installLocalGuards, isLoopbackHost, isLoopbackOrigin } from './app.ts'
 import { SERVICE_VERSION } from './config.ts'
 import { PlayerError, PlayerStore, type Recovery } from './player-store.ts'
@@ -16,6 +17,8 @@ import { serveStaticFile } from './static.ts'
 import { aliveResponse, serveVerified } from './loopback.ts'
 
 export const PLAYER_PORT = 4320
+/** An armed physical session ends if no frame reaches it for this long (connection loss, frozen page). */
+export const ARM_EXPIRY_MS = 10_000
 
 type Socket = { send(data: string): void; data: { id: string } }
 
@@ -29,7 +32,7 @@ export type PlayerServer = {
   stop(): Promise<void>
 }
 
-export async function startPlayerServer(opts: { playerRoot: string; staticDir?: string; port?: number; mode?: 'production' | 'test'; ffprobe?: string }): Promise<PlayerServer> {
+export async function startPlayerServer(opts: { playerRoot: string; staticDir?: string; port?: number; mode?: 'production' | 'test'; ffprobe?: string; armExpiryMs?: number }): Promise<PlayerServer> {
   const store = new PlayerStore(opts.playerRoot, opts.ffprobe ? { ffprobe: opts.ffprobe } : {})
   const recovery = await store.init()
   const profiles = await store.profiles()
@@ -70,9 +73,13 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
   // Push device status twice a second even when no frame gets through, so a failed
   // or stopped transport is visible to the operator immediately.
   let lastStatus = ''
+  const expiryMs = opts.armExpiryMs ?? ARM_EXPIRY_MS
   const statusTimer = setInterval(() => {
+    // Physical session expiry: no frames (or no owner) for too long → disarm with blackout.
+    const last = hub.physicalLastFrameAt
+    if (last !== null && (hub.status().owner === null || Date.now() - last > expiryMs)) void hub.disarm('the session expired (no frames)')
     const status = hub.status()
-    const text = JSON.stringify({ output: status.output, state: status.sender.state, failed: status.sender.failed, owner: status.owner, mode: status.mode })
+    const text = JSON.stringify({ output: status.output, state: status.sender.state, failed: status.sender.failed, owner: status.owner, mode: status.mode, physical: status.physical })
     if (text !== lastStatus || status.output !== 'running') broadcast({ type: 'status', status })
     lastStatus = text
   }, 500)
@@ -133,6 +140,41 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
     if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 5000) return c.json({ error: 'delayMs must be 0–5000' }, 400)
     receiver.injection = { delayMs, fail: body.fail === true }
     return c.json({ injection: receiver.injection })
+  })
+
+  // ---- Physical output (DDP). Unarmed at startup; arming is an explicit operator action.
+  app.get('/api/player/output', async (c) => c.json({ destination: await store.output(), profileTransport: profile.transport, physical: hub.status().physical, expiryMs }))
+
+  app.post('/api/player/output', async (c) => {
+    try {
+      if (hub.armed) return c.json({ error: 'Disarm before changing the destination' }, 409)
+      return c.json({ destination: await store.setOutput(await c.req.json().catch(() => ({}))) })
+    } catch (error) {
+      return fail(c, error)
+    }
+  })
+
+  app.post('/api/player/output/arm', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { confirm?: unknown }
+    if (body.confirm !== true) return c.json({ error: 'Arming needs explicit confirmation that power and brightness were checked' }, 400)
+    if (profile.transport !== 'ddp') return c.json({ error: `Profile ${profile.id} is a simulation profile; select a profile with transport "ddp"` }, 409)
+    const destination = await store.output()
+    if (!destination) return c.json({ error: 'No destination is configured' }, 409)
+    if (hub.armed) return c.json({ error: 'Already armed' }, 409)
+    if (!hub.status().owner) return c.json({ error: 'No player window controls the light; open the review page first' }, 409)
+    try {
+      hub.arm(await DdpSink.open(destination))
+      broadcast({ type: 'status', status: hub.status() })
+      return c.json({ physical: hub.status().physical })
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 409)
+    }
+  })
+
+  app.post('/api/player/output/disarm', async (c) => {
+    await hub.disarm('disarmed by the operator')
+    broadcast({ type: 'status', status: hub.status() })
+    return c.json({ physical: hub.status().physical })
   })
 
   app.get('/api/player/simulator', (c) =>
@@ -219,6 +261,7 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
     async stop() {
       clearInterval(statusTimer)
       await hub.blackout()
+      await hub.disarm('the player stopped')
       listening.stop(true)
     },
   }

@@ -77,6 +77,14 @@ Direct binary WebSocket output to a compatible WLED build is an optional experim
 
 Keep output unarmed at startup. Configure one operator-owned destination, exclusive session ownership, brightness limit, an always-available stop action and expiry on connection loss. Avoid rapid flashes. The simulated cap is a demonstration setting. Actual permissible brightness and electrical design depend on the installation.
 
+### As implemented (M5, DDP)
+
+- **Header:** 10 bytes. `0x40` (version 1), with `| 0x01` PUSH on the last packet of a frame only.
+- **Sequence:** 1–15, incremented per packet, never 0.
+- **Data:** type `0x0B` (RGB, 8 bits per channel; see D32 about `0x01`), ID 1, big-endian byte offset and length, at most 1440 data bytes per packet, unicast UDP 4048, no timecode.
+- **Order:** LED bytes are R, G, B in LED order after mapping; alternative channel orders belong in the controller configuration.
+- **Verification:** loopback only (`bun run test:transport`). The multipart test uses a 1000-LED strip, 3000 bytes in three packets, and reassembles byte-exact against an independent mapping. A successful socket write is not taken as delivery.
+
 ## Technical references
 
 Consult [WLED DDP and its linked protocol specification](https://kno.wled.ge/interfaces/ddp/), [WLED WebSocket input](https://kno.wled.ge/interfaces/websocket/) and [video frame callbacks](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) when implementing the adapters. Verify physical latency by measurement.

@@ -71,3 +71,12 @@ The application never changes startup settings itself. If the installation is au
 | Light transport slow | Frames are replaced, never queued; video unaffected | Check the link |
 | Light transport failing | *Light output failed*; video unaffected | Fix, then **Resume output** |
 | Port 4320 in use | `play-ad` explains and exits | Stop the other player or use `--port` |
+
+## Physical LED output (WLED over DDP)
+
+Physical output is **opt-in and starts unarmed every time**. It has been tested only against a receiver on this computer (`bun run test:transport`); results on a real strip belong to the field pilot (F01). Follow the [calibration guide](CALIBRATION.md) before arming anything on site.
+
+1. Install a profile whose `transport` is `"ddp"` (`--profile <file>`), and save the controller's IPv4 address, on the review page or with `play-ad … --ddp-host 192.168.1.50`. Names, broadcast and multicast addresses are refused. The address stays in this player's `output.json`, never in a package.
+2. On the review page, tick **Power, wiring and brightness ceiling checked**, then **Arm output**. The status line shows **ARMED → address**, and *(loopback rehearsal)* for 127.x addresses.
+3. **Disarm** (or Stop output) sends a blackout. Output also disarms itself when the review window closes, when another window takes over, when no frame reaches it for 10 seconds, and when the player stops. The kiosk never shows any of this.
+4. A successful send is not proof of delivery: confirm by looking at the strip.

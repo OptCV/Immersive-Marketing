@@ -108,6 +108,14 @@ The Studio service runs each build in a short-lived worker process (`src/build/w
   - Service → client: `hello`, `owner` / `busy` / `owner-changed`, `status` (every 0.5 s while not running, or when status changes), `sim` (newest received LED bytes, at most about 15 per second).
 - **Devices** (`src/devices/`): `DeviceHub` (one owning window, epoch gate, track or pattern selection, mapping, stall dimming, blackout on stop or release; a new owner starts a running session), `LatestFrameSender` (one in flight, one waiting, newest wins, stops after five consecutive failures), `SimulatedReceiver`. Only this boundary may address light output; T10 adds the DDP sink here.
 
+### Physical output and viewer (M5)
+
+- **DDP adapter.** `src/devices/ddp.ts` holds the packetizer and parser (D32), strict destination validation and `DdpSink` (`Bun.udpSocket`, unicast). It is the only module allowed to open a UDP socket; the boundary test enforces this.
+- **Arming.** `DeviceHub` sends the same capped bytes to the simulator and, when armed, to the physical sink, each through its own newest-frame-only sender.
+- **Routes.** `GET/POST /api/player/output` (destination, refused while armed), `POST /api/player/output/arm { confirm: true }` and `POST /api/player/output/disarm`. Arming rules and automatic disarm are in D33.
+- **Loopback receiver.** `tests/ddp-receiver.ts` parses and reassembles frames for `bun run test:transport` and the M4 walkthrough.
+- **Simulated viewer.** `evaluateScene(project, frame, viewer)` answers a present viewer with the bounded responses in `VIEWER_RESPONSE` (D34). The Studio keeps the viewer in transient state. The capture page and the clean screen never pass one.
+
 ## File safety and failure recovery
 
 - Keep trusted examples read-only. Use a configurable, app-owned local working directory for campaigns, staging, package revisions, profiles and logs. Keep it out of version control and outside the static web root. Avoid absolute source paths in portable files.

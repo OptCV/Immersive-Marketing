@@ -7,6 +7,8 @@ import { closeCaptureBrowser } from '../../src/build/capture.ts'
 import { buildInWorker as buildPackage } from '../../src/build/run-worker.ts'
 import { readSourceDirectory } from '../../src/server/examples.ts'
 import type { CheckResult } from './walkthrough.ts'
+import { loopbackReceiver } from '../ddp-receiver.ts'
+import { writeFileSync } from 'node:fs'
 
 export type M4Options = { channel: 'msedge' | 'chrome'; proofDir: string; tmpDir: string; port: number; headed?: boolean }
 
@@ -38,8 +40,8 @@ export async function runM4(opts: M4Options): Promise<CheckResult[]> {
   const playerRoot = join(opts.tmpDir, 'm4 display player')
   const base = `http://127.0.0.1:${opts.port}/`
 
-  const startPlayer = async (pkg?: string) => {
-    const proc = Bun.spawn([process.execPath, 'scripts/play-ad.ts', ...(pkg ? [pkg] : []), '--simulate', '--no-build', '--port', String(opts.port), '--player-root', playerRoot, '--parent-pid', String(process.pid)], { cwd: ROOT, stdout: 'ignore', stderr: 'pipe' })
+  const startPlayer = async (pkg?: string, extra: string[] = []) => {
+    const proc = Bun.spawn([process.execPath, 'scripts/play-ad.ts', ...(pkg ? [pkg] : []), ...extra, '--simulate', '--no-build', '--port', String(opts.port), '--player-root', playerRoot, '--parent-pid', String(process.pid)], { cwd: ROOT, stdout: 'ignore', stderr: 'pipe' })
     for (let i = 0; i < 100; i++) {
       try {
         if ((await fetch(`${base}api/health`)).ok) return proc
@@ -195,6 +197,39 @@ export async function runM4(opts: M4Options): Promise<CheckResult[]> {
     await page.goto(`${base}player.html`)
     await page.waitForFunction(() => Number((document.querySelector('#video') as HTMLVideoElement).dataset.frame ?? -1) >= 0, null, { timeout: 15000 })
     check('reinstalling the package restores playback', true)
+
+    // ---- T10: physical DDP output, rehearsed against a UDP receiver on loopback only.
+    console.log('T10 · DDP output on loopback (no controller)')
+    const rx = await loopbackReceiver()
+    try {
+      const profileFile = join(opts.tmpDir, 'loopback-ddp.json')
+      writeFileSync(profileFile, JSON.stringify({ version: 1, id: 'loopback-ddp', transport: 'ddp', edgeCounts: [18, 32, 18, 32], physicalZeroSlot: 0, direction: 1, brightnessCap: 0.25, gains: [1, 1, 1], offsetMs: 0 }))
+      await stopPlayer()
+      player = await startPlayer(undefined, ['--profile', profileFile, '--ddp-host', '127.0.0.1', '--ddp-port', String(rx.port)])
+      await page.goto(`${base}player.html`)
+      await page.waitForFunction(() => Number((document.querySelector('#video') as HTMLVideoElement).dataset.frame ?? -1) >= 0, null, { timeout: 15000 })
+      await page.waitForTimeout(500)
+      check('physical output starts unarmed: nothing is sent', rx.packets.length === 0 && ((await page.locator('#ddp-status').textContent()) ?? '').startsWith('Unarmed'))
+      await page.getByRole('button', { name: 'Arm output' }).click()
+      await page.locator('#ddp-status').filter({ hasText: 'Not done' }).waitFor({ timeout: 3000 })
+      check('arming without the safety confirmation is refused', rx.packets.length === 0)
+      await page.getByLabel('Power, wiring and brightness ceiling checked').check()
+      await page.getByRole('button', { name: 'Arm output' }).click()
+      await page.locator('#ddp-status').filter({ hasText: /^ARMED →/ }).waitFor({ timeout: 5000 })
+      const armedText = (await page.locator('#ddp-status').textContent()) ?? ''
+      await page.waitForTimeout(600)
+      const frames = rx.frames()
+      check('armed output reaches the loopback receiver as capped DDP frames', armedText.includes('loopback rehearsal') && frames.length > 5 && frames.every((f) => f.length === 300 && Math.max(...f) <= 63), `${frames.length} frames · ${armedText}`)
+      await shot(page, '05-ddp-armed-loopback')
+      await page.getByRole('button', { name: 'Disarm' }).click()
+      await page.locator('#ddp-status').filter({ hasText: 'disarmed by the operator' }).waitFor({ timeout: 5000 })
+      const last = rx.frames().at(-1)!
+      const n = rx.packets.length
+      await page.waitForTimeout(400)
+      check('Disarm sends a blackout and nothing more', last.every((b) => b === 0) && rx.packets.length === n)
+    } finally {
+      rx.close()
+    }
     check('every request stayed on the local player', foreign.length === 0, foreign.slice(0, 2).join(', '))
     check('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '))
   } catch (error) {

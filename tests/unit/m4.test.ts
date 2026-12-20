@@ -22,7 +22,7 @@ describe('installation profiles', () => {
   test('both reference profiles validate; bad ones are refused with the field', () => {
     expect(v100.id).toBe('virtual-100')
     expect(r200.direction).toBe(-1)
-    const bad = loadProfile({ ...(readExample('examples/profiles/virtual-100.json') as object), physicalZeroSlot: 100, transport: 'ddp' })
+    const bad = loadProfile({ ...(readExample('examples/profiles/virtual-100.json') as object), physicalZeroSlot: 100, transport: 'artnet' })
     expect(bad.ok).toBe(false)
     if (!bad.ok) expect(bad.errors.join()).toContain('transport')
     const zero = loadProfile({ ...(readExample('examples/profiles/virtual-100.json') as object), physicalZeroSlot: 100 })

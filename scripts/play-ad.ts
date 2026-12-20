@@ -16,11 +16,11 @@ const flag = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
 }
-const valued = new Set(['--profile', '--player-root', '--port', '--parent-pid'])
+const valued = new Set(['--profile', '--player-root', '--port', '--parent-pid', '--ddp-host', '--ddp-port'])
 const packageArg = args.find((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1]!)))
 
 if (!args.includes('--simulate')) {
-  console.error('play-ad needs --simulate: physical light output arrives with the WLED adapter (T10). The simulator never sends network packets.')
+  console.error('play-ad needs --simulate. Light output always starts in simulation; physical DDP output is armed later on the review page by an operator.')
   process.exit(2)
 }
 
@@ -52,6 +52,18 @@ if (profileArg) {
   for (const f of readdirSync(join(ROOT, 'examples/profiles')).filter((n) => n.endsWith('.json'))) await store.installProfile(JSON.parse(readFileSync(join(ROOT, 'examples/profiles', f), 'utf8')))
   await store.selectProfile('virtual-100')
   console.log('[play-ad] Installed the reference simulation profiles (virtual-100 selected, reversed-200 available)')
+}
+
+// Physical destination: configuration only. Output stays unarmed until an operator arms it on the review page.
+const ddpHost = flag('--ddp-host')
+if (ddpHost) {
+  try {
+    const d = await store.setOutput({ host: ddpHost, ...(flag('--ddp-port') ? { port: Number(flag('--ddp-port')) } : {}) })
+    console.log(`[play-ad] DDP destination ${d.host}:${d.port} saved (unarmed; arm it on the review page with a ddp profile)`)
+  } catch (error) {
+    console.error(`[play-ad] ✗ ${(error as Error).message}`)
+    process.exit(2)
+  }
 }
 
 if (packageArg) {

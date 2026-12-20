@@ -13,17 +13,20 @@ export function stageKey(op: StageOp, scale: number, canvasW: number, canvasH: n
   return ['stage', scale.toFixed(4), canvasW, canvasH, rect.x, rect.y, rect.w, rect.h, groundX, groundY, plinthRadius, textureSeed, colors.back, colors.light, colors.metal].join('|')
 }
 
-export function renderStageSprite(op: StageOp, scale: number, W: number, H: number): Surface {
+/** 'back' = far backdrop (moves with viewer parallax), 'front' = plinth, grain and vignette (fixed). */
+export type StagePart = 'all' | 'back' | 'front'
+
+export function renderStageSprite(op: StageOp, scale: number, W: number, H: number, part: StagePart = 'all'): Surface {
   const { rect } = op
   const surface = createSurface(rect.w * scale, rect.h * scale)
   const ctx = context2d(surface)
   ctx.scale(scale, scale)
   ctx.translate(-rect.x, -rect.y)
-  paintStage(ctx, op, W, H)
+  paintStage(ctx, op, W, H, part)
   return surface
 }
 
-function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
+function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number, part: StagePart = 'all'): void {
   const { rect, groundY: g, colors } = op
   const { back, light, metal } = colors
   const horizon = g - 0.085 * H
@@ -33,6 +36,7 @@ function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
   const y1 = rect.y + rect.h
   const at = (y: number) => Math.min(1, Math.max(0, (y - y0) / rect.h))
 
+  if (part !== 'front') {
   // Backdrop: deep plum, warming toward the horizon, darker floor below it.
   const sky = ctx.createLinearGradient(0, y0, 0, y1)
   sky.addColorStop(0, mix(back, BLACK, 0.62))
@@ -91,6 +95,8 @@ function paintStage(ctx: Ctx2D, op: StageOp, W: number, H: number): void {
   ctx.fillRect(-W, -W, W * 2, W * 2)
   ctx.restore()
 
+  }
+  if (part === 'back') return
   paintPlinth(ctx, op, W, H, y1)
 
   // Fine grain to avoid banding in the dark gradients.

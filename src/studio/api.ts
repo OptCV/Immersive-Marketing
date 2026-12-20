@@ -3,6 +3,7 @@
 import { documentsEqual } from '../core/edits.ts'
 import { formatIssue, loadProject, withMarkers, type SourceDocuments, type ValidatedProject } from '../core/validate.ts'
 import { imageCache } from './images.ts'
+import { NEUTRAL_VIEWER } from '../core/evaluate.ts'
 import { store, EMPTY_INSPECTION } from './store.ts'
 
 const WRITE_HEADERS = { 'x-immersive-client': 'studio' }
@@ -73,6 +74,7 @@ function openSession(source: { kind: 'reference' | 'project'; id: string }, docu
     markerOverrides: {},
     markerError: null,
     inspection: EMPTY_INSPECTION,
+    viewer: NEUTRAL_VIEWER,
     selection: { kind: 'project' },
     assetErrors: {},
     load: { status: 'ready', errors: [], warnings: [...result.warnings.map(formatIssue), ...warnings] },

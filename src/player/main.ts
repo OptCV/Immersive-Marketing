@@ -30,6 +30,7 @@ type DeviceStatus = {
   mode: string
   dropped: { stale: number; invalid: number; notOwner: number }
   sender: { state: string; sent: number; replaced: number; failed: number; lastError?: string }
+  physical?: { armed: true; destination: string; loopback: boolean; state: string; sent: number; failed: number; packets: number; lastError?: string } | { armed: false; lastDisarm: string | null }
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -382,6 +383,15 @@ function renderStatus(s: DeviceStatus) {
   const out = s.output === 'failed' ? ['Light output failed', 'error'] : s.output === 'stopped' ? ['Output stopped', 'warn'] : [`Output ${s.mode === 'pattern' ? 'pattern' : 'running'}`, 'ok']
   chip('chip-output', out[0]!, out[1] as 'ok' | 'warn' | 'error')
   if (s.output === 'failed') warn(`Light output failed (${s.sender.lastError ?? 'transport error'}). The video continues. Fix the transport, then Resume output.`)
+  const ddp = $('ddp-status')
+  const p = s.physical
+  if (p?.armed) {
+    ddp.textContent = `ARMED → ${p.destination}${p.loopback ? ' (loopback rehearsal)' : ''} · frames ${p.sent} · packets ${p.packets} · failed ${p.failed}${p.lastError ? ` · ${p.lastError}` : ''}`
+    ddp.className = 'small armed'
+  } else {
+    ddp.textContent = `Unarmed${p?.lastDisarm ? ` · last disarm: ${p.lastDisarm}` : ''}`
+    ddp.className = 'small'
+  }
   const stats = $('stats')
   stats.replaceChildren(
     ...[
@@ -464,6 +474,25 @@ $('resume').addEventListener('click', () => {
   setTimeout(() => sendFrame(true), 50)
 })
 $('takeover').addEventListener('click', () => ws?.send(JSON.stringify({ type: 'claim', takeover: true })))
+async function ddpPost(path: string, body: unknown) {
+  const res = await post(path, body)
+  const json = (await res.json().catch(() => ({}))) as { error?: string }
+  $('ddp-status').textContent = res.ok ? $('ddp-status').textContent : `Not done: ${json.error ?? res.status}`
+  return res.ok
+}
+$('ddp-save').addEventListener('click', () => void ddpPost('/api/player/output', { host: $<HTMLInputElement>('ddp-host').value, port: Number($<HTMLInputElement>('ddp-port').value) }).then((ok) => ok && ($('ddp-status').textContent = 'Destination saved · unarmed')))
+$('ddp-arm').addEventListener('click', () => void ddpPost('/api/player/output/arm', { confirm: $<HTMLInputElement>('ddp-confirm').checked }))
+$('ddp-disarm').addEventListener('click', () => void ddpPost('/api/player/output/disarm', {}))
+void fetch('/api/player/output')
+  .then((r) => r.json())
+  .then((o: { destination: { host: string; port: number } | null }) => {
+    if (o.destination) {
+      $<HTMLInputElement>('ddp-host').value = o.destination.host
+      $<HTMLInputElement>('ddp-port').value = String(o.destination.port)
+    }
+  })
+  .catch(() => undefined)
+
 $('kiosk').addEventListener('click', () => {
   location.search = '?kiosk=1'
 })

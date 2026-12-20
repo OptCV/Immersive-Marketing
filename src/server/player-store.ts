@@ -5,6 +5,7 @@
 //   profiles/<id>.json       local installation profiles (never part of a package)
 //   device.json              selected profile, kept apart from the package pointer so a
 //                            damaged pointer can never change the brightness cap in use
+//   output.json              operator-configured physical destination (DDP); never in a package
 //   staging/                 in-progress installs (ours; cleaned at start)
 //
 // No campaign sources, FFmpeg or internet are needed. Every candidate is
@@ -17,6 +18,7 @@ import { join } from 'node:path'
 import { checkManifest, type Manifest } from '../core/package.ts'
 import { loadProfile, type InstallationProfile } from '../core/profile.ts'
 import { verifyPackage, type PackageReport } from '../build/verify.ts'
+import { checkDestination, type Destination } from '../devices/ddp.ts'
 
 const ID = /^[a-z0-9][a-z0-9-]{0,127}$/
 
@@ -194,5 +196,25 @@ export class PlayerStore {
     await rename(tmp, join(this.root, 'device.json'))
     this.selectedProfile = id
     return p
+  }
+
+  // ---------------------------------------------------------------- physical output destination
+
+  async output(): Promise<Destination | null> {
+    try {
+      const r = checkDestination(JSON.parse(await readFile(join(this.root, 'output.json'), 'utf8')))
+      return r.ok ? r.destination : null
+    } catch {
+      return null
+    }
+  }
+
+  async setOutput(raw: unknown): Promise<Destination> {
+    const r = checkDestination(raw)
+    if (!r.ok) throw new PlayerError(422, `Invalid destination: ${r.error}`)
+    const tmp = join(this.root, `output.json.${randomBytes(4).toString('hex')}.tmp`)
+    await writeFile(tmp, `${JSON.stringify({ ...r.destination, updatedAt: new Date().toISOString() }, null, 2)}\n`, { flush: true })
+    await rename(tmp, join(this.root, 'output.json'))
+    return r.destination
   }
 }

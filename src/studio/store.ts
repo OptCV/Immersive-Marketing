@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Role } from '../core/schema.ts'
 import type { SourceDocuments, ValidatedProject } from '../core/validate.ts'
+import { NEUTRAL_VIEWER, type ViewerInput } from '../core/evaluate.ts'
 
 export type Health =
   | { status: 'checking' }
@@ -52,6 +53,8 @@ export type StudioState = {
   /** Bumped when an imported image finishes loading, to trigger a redraw. */
   assetsVersion: number
   assetErrors: Record<string, string>
+  /** Simulated viewer (T11): preview only, never saved or exported. */
+  viewer: ViewerInput
   health: Health
   load: { status: 'loading' | 'ready' | 'error'; errors: string[]; warnings: string[] }
   /** Validated reference project exactly as saved. */
@@ -110,6 +113,7 @@ export const store = createStore<StudioState>({
   dialog: 'none',
   assetsVersion: 0,
   assetErrors: {},
+  viewer: NEUTRAL_VIEWER,
   health: { status: 'checking' },
   load: { status: 'loading', errors: [], warnings: [] },
   base: null,

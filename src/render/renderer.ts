@@ -48,10 +48,21 @@ export class SceneRenderer {
       if (op.opacity <= 0) continue
       switch (op.type) {
         case 'stoneStage': {
-          const sprite = this.sprites.get(stageKey(op, scale, W, H), () => renderStageSprite(op, scale, W, H))
+          const key = stageKey(op, scale, W, H)
+          const [bx, by] = op.backdropOffset
           ctx.save()
           ctx.globalAlpha = op.opacity
-          ctx.drawImage(sprite, op.rect.x + op.offset[0], op.rect.y + op.offset[1], op.rect.w, op.rect.h)
+          if (bx === 0 && by === 0) {
+            // No viewer parallax: one sprite, byte-identical to the authored render.
+            const sprite = this.sprites.get(key, () => renderStageSprite(op, scale, W, H))
+            ctx.drawImage(sprite, op.rect.x + op.offset[0], op.rect.y + op.offset[1], op.rect.w, op.rect.h)
+          } else {
+            // Viewer parallax: the far backdrop moves; the plinth under the product stays.
+            const back = this.sprites.get(`${key}|back`, () => renderStageSprite(op, scale, W, H, 'back'))
+            const front = this.sprites.get(`${key}|front`, () => renderStageSprite(op, scale, W, H, 'front'))
+            ctx.drawImage(back, op.rect.x + op.offset[0] + bx, op.rect.y + op.offset[1] + by, op.rect.w, op.rect.h)
+            ctx.drawImage(front, op.rect.x + op.offset[0], op.rect.y + op.offset[1], op.rect.w, op.rect.h)
+          }
           ctx.restore()
           break
         }

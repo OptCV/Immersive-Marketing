@@ -1102,3 +1102,23 @@ select,
   color: var(--warn);
   font-size: 12px;
 }
+.viewer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.viewer-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.viewer-slider input {
+  width: 80px;
+  accent-color: var(--accent);
+}
+/* Narrow viewer sliders keep the stage bar on one row at 1366 px (a wrap would resize the display). */
+.viewer-slider input {
+  width: 52px;
+}

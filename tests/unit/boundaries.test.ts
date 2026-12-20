@@ -42,12 +42,16 @@ describe('module boundaries', () => {
     for (const file of files(SRC)) {
       const text = readFileSync(file, 'utf8')
       expect(text).not.toMatch(/getUserMedia|\bdgram\b|createSocket/)
+      // Only the device boundary may open a UDP socket, and only in the DDP adapter.
+      if (/udpSocket/.test(text)) expect(file.replaceAll('\\', '/')).toEndWith('src/devices/ddp.ts')
       // The only socket is the player page's same-origin link to its local service.
       if (/new WebSocket/.test(text)) {
         expect(file.replaceAll('\\', '/')).toEndWith('src/player/main.ts')
         expect(text).toMatch(/new WebSocket\(`\$\{location\.protocol === 'https:' \? 'wss' : 'ws'\}:\/\/\$\{location\.host\}\/api\/player\/ws`\)/)
       }
-      expect(text).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z]/i)
+      // Code may not reference remote resources; citations in comments are fine.
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+      expect(code).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z]/i)
     }
   })
 })

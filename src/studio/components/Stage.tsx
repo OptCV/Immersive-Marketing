@@ -32,7 +32,7 @@ function computeLayout(availW: number, availH: number, canvasW: number, canvasH:
   return { cssW: availW, cssH: availH, screen: { x: (availW - w) / 2, y: (availH - h) / 2, w, h }, bezel, dpr }
 }
 
-const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady', 'assetsVersion']
+const DRAW_KEYS: (keyof StudioState)[] = ['project', 'frame', 'inspection', 'showZones', 'fontsReady', 'assetsVersion', 'viewer']
 
 export function Stage() {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -86,7 +86,7 @@ export function Stage() {
       scheduled = 0
       const s = store.get()
       if (!s.project) return
-      const scene = evaluateScene(s.project, s.frame, undefined, s.inspection)
+      const scene = evaluateScene(s.project, s.frame, s.viewer, s.inspection)
       const report = renderer.render(adCtx, scene, ad.width)
       let rgb = scene.lighting.rgb
       if (s.project.campaign.kind === 'flattened') {

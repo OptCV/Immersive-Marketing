@@ -108,3 +108,11 @@ From PowerShell: `bun run build-ad .\workspace\projects\<id> --lighting hybrid` 
 - **Crop** fills the screen and cuts the edges.
 
 The result is a **flattened** project. Its layers cannot be separated, so the product, text and effects cannot be hidden or replaced, and nothing behind the product is reconstructed. You can add wall-light cues, preview the estimated light (taken from the video's edges) and export. The original file is kept unchanged and the audio is dropped (playback is silent).
+
+## Previewing a viewer (interaction preview)
+
+**Viewer** in the bar above the display simulates a person in front of the screen, for planning a later camera-driven edition. Pause on a frame (AUREL: frame 120), then move **x** (left ↔ right) and **near** (distance).
+
+- The far backdrop shifts slightly against the viewer, the front dust moves more than the back dust, and the glint slides within the bottle's outline. The product, its shadow, the plinth and all text stay fixed, and the backdrop never moves far enough to show an edge.
+- Coming nearer raises the wall light gently (at most +35 %; device brightness caps still apply).
+- **Reset** (next to the sliders) returns exactly to the authored frame. The viewer is preview-only: it is never saved, never marks the project as changed, never appears in the clean screen and never reaches an export.

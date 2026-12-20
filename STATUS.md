@@ -4,14 +4,22 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 
 ## Resume here
 
-- **Stage** · M5, installation software and reuse proof. M1 (T01–T03), M2 (T04–T05), M3 (T06–T07) and M4 (T08–T09) are complete and verified (M4 on 2026-12-20).
+- **Stage** · **Software complete (M1–M5); field pilot F01 deferred.** M1 (T01–T03), M2 (T04–T05), M3 (T06–T07), M4 (T08–T09) and M5 (T10–T11) are complete and verified (M5 on 2026-12-20). The only remaining roadmap item is F01, which needs a configured installation and separate authorization. Readiness: [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md).
 - **Active task** · None.
-- **Next action** · T10. Add a DDP sink in `src/devices/ddp.ts`: DDP header, 1440-byte chunks with byte offsets, ordering, sequence and the push flag on the last packet, per the specification linked in LIGHTING.md. Plug it into `DeviceHub` beside `SimulatedReceiver`. It must be unarmed at start, with one operator-configured destination kept outside campaigns and packages, and expiry on connection loss. Add a loopback test receiver in `tests/` that reassembles multipart frames and checks the bytes, plus `bun run test:transport`. Loopback only: send nothing to a real controller.
-- **Current evidence** · `bun run check` passed three times in a row after the final changes: two strict type checks; 144 headless and media tests across 13 files (including `media.test.ts` and `player.test.ts` against real FFmpeg, Edge and the player service); production build; 115 browser checks (M1 50, M2 31, M3 13, M4 20, plus a service restart). A clean copy of the Git-visible files in a path with spaces, installed from the lockfile, also passes the full check.
-- **Last working launch** · Studio: `bun run demo` → `http://127.0.0.1:4317/`. Player: `bun run play-ad <package-folder> --simulate` → review `http://127.0.0.1:4320/player.html`, kiosk `…/player.html?kiosk=1` (operator exit Ctrl+Shift+X). Windows 11, Bun 1.4.0, Edge 159, FFmpeg 9.1.
-- **Open blockers** · None.
-- **Output mode** · Simulation. No network destination is configured anywhere. The device boundary (`src/devices/`) sends only to the in-process simulated receiver.
-- **Repository** · `main` has commits "Initial commit" (M1) and "Milestone-2". The M3 and M4 work is uncommitted; nothing has been committed or pushed. `workspace/` (including `workspace/player/`), `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
+- **Next action** · F01, only with authorization and on site: follow [TESTING.md › Field pilot F01](docs/TESTING.md) and [docs/CALIBRATION.md](docs/CALIBRATION.md). The first field question is whether WLED accepts DDP data type `0x0B` (D32). Before that, the user may commit the M5 work (uncommitted; see Repository). Without authorization, no software task remains. Do not invent a new phase.
+- **Current evidence** · Final `bun run check` passed with the finished code, in the repository and again in a clean copy:
+  - two strict type checks;
+  - 157 headless, media, player and transport tests across 15 files;
+  - production build;
+  - 129 browser checks: M1 50, M2 31, M5 10, M3 13, M4 24 (with T10 loopback), plus a service restart.
+- **Last working launch** ·
+  - Studio: `bun run demo` → `http://127.0.0.1:4317/` (Viewer button above the display).
+  - Player: `bun run play-ad <package-folder> --simulate` → review `http://127.0.0.1:4320/player.html`, kiosk `…/player.html?kiosk=1` (operator exit Ctrl+Shift+X).
+  - DDP rehearsal: `bun run test:transport`.
+  - Environment: Windows 11, Bun 1.4.0, Edge 159, FFmpeg 9.1.
+- **Open blockers** · None for software. F01 is blocked on authorization and hardware.
+- **Output mode** · Simulation by default. Physical DDP output exists but is unarmed at every start, needs a `ddp` profile, a saved destination and explicit confirmation (D33). It has only ever sent to 127.0.0.1 receivers in tests. No destination is configured in this workspace.
+- **Repository** · Branch `milestone-4`. Commits: "Initial commit" (M1), "Milestone-2", "Milestone-4" (M3 + M4). All M5 work is uncommitted; nothing has been committed or pushed. `tests/e2e/run-m4.ts` is deleted (replaced by `tests/e2e/run.ts`). `workspace/`, `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
 
 ## Task register
 
@@ -26,52 +34,65 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 | T07 | Lighting compiler, package and proofs | verified | `media.test.ts`, `m3.test.ts`; full reference export in three modes |
 | T08 | Offline browser player and media clock | verified | `tests/integration/player.test.ts`; M4 walkthrough T08 sections (`tests/e2e/m4.ts`, real `play-ad` process); evidence log 2026-12-20 |
 | T09 | Profiles, calibration and simulated transport | verified | `tests/unit/m4.test.ts`; `player.test.ts`; M4 walkthrough T09 section; `proofs/m4/02`, `03` reviewed |
-| T10 | Local WLED adapter and loopback tests | queued | — |
-| T11 | Simulated viewer and software release checks | queued | Requires T08 (done) and T05 (done); can proceed independently of T10. `ViewerInput` is accepted by the evaluator but has no effect yet. |
+| T10 | Local WLED adapter and loopback tests | verified (loopback only) | `tests/integration/transport.test.ts` (`bun run test:transport`, 7 tests); M4 walkthrough T10 section; `proofs/m4/05-ddp-armed-loopback.png` reviewed; `docs/CALIBRATION.md`. Physical delivery and the data-type byte are F01 items. |
+| T11 | Simulated viewer and software release checks | verified | `tests/unit/viewer.test.ts` (6 tests); M5 walkthrough 10/10 (`tests/e2e/m5.ts`); `proofs/m5/01–03` reviewed; guides finished; clean-install check passed; `docs/RELEASE_READINESS.md` |
 | F01 | On-site hardware and business-day pilot | deferred | Requires a configured installation and authorization |
 
 ## Last session
 
-- **Date, task and environment** · 2026-12-20. M4: T08 and T09.
-- **Reconciliation at start** · The code matched STATUS (M3 uncommitted). The baseline `bun run check` **failed intermittently**: one M2 browser check, and one run that hung. Cause: the stale-tab step drives two pages, background tabs throttle `requestAnimationFrame`, and the test helper and canvas waited on it. Fixed in the tests (bring each tab to the front; rAF waits have a timer fallback). Four consecutive runs then passed.
+- **Date, task and environment** · 2026-12-20. M5: T10 and T11.
+- **Reconciliation at start** · The working tree was clean after the user's "Milestone-4" commit. The baseline `bun run check` passed: 144 tests and 115 browser checks.
 - **What now works** ·
-  - **Player service and page.** `bun run play-ad [<package>] --simulate` with its own install folder:
-    - activation is verified, switches atomically and keeps a history of known-good packages;
-    - restart recovers to the last valid package;
-    - the installation profile is kept in a separate `device.json`;
-    - byte-range media; light follows the presented media time (rVFC) with epochs;
-    - stall dimming, pause hold with heartbeat, blackout on stop or close;
-    - review page: wall simulation, LED-order strip with LED 0 and direction, profiles, brightness, offset, corner and travel patterns, delay and failure injection, stop and resume, takeover;
-    - controller-free kiosk with operator exit.
-  - **Device boundary.** Pure physical mapping (per-edge resampling, LED order, gains, cap) and a newest-frame-only sender.
-  - **Exports in workers.** Studio exports now run in short-lived worker processes.
-  - **Docs.** The operator guide covers manual Windows startup.
+  - **DDP adapter (T10).** `src/devices/ddp.ts` builds and parses packets (D32) and validates unicast IPv4 destinations. `DdpSink` is the only UDP socket in the codebase.
+  - **Arming.** `DeviceHub` mirrors the capped bytes to an armed physical sink through its own newest-frame-only sender. The player stores the destination in `output.json` and serves the output and arm routes. Output disarms with a blackout on disarm, owner close, takeover, 10 s without frames, and stop (D33).
+  - **Review page.** It has a "Physical output (DDP)" section with a confirmation checkbox and an ARMED/Unarmed status line.
+  - **`play-ad`.** `--ddp-host` and `--ddp-port` save the destination only. `bun run test:transport` runs the loopback suite.
+  - **Simulated viewer (T11).** Viewer, x and near controls sit above the Studio display, with Reset. The backdrop moves as a separate layer, dust moves with depth, the glint stays within the bottle, and near light is bounded. Product, shadow, plinth and text stay fixed. An absent viewer renders byte-identically, and the viewer is never saved, never shown in the clean screen and never exported (D34).
+  - **Browser tests.** Every browser walkthrough now runs in its own process with its own service (`tests/e2e/run.ts`, D35).
 - **Bugs found and fixed** ·
-  - A reloaded kiosk window never got its lights back (a new owner now starts a running session, D29).
-  - A damaged package pointer could switch the installation profile, and with it the brightness cap (D28).
-  - Device status reached the page only alongside successful frames, so a failed transport was invisible.
-  - The review wall stayed lit while output had failed.
-  - The raw-frame encoder's Node stdin pipe ended or stalled under Bun on Windows after many child processes (D30).
-  - Capture and player servers could report port 0, or bind into the ephemeral range and collide; they now prove the port with a token.
-  - Late-process capture stalls and closed browser connections, fixed by worker isolation (D31).
-  - The flattened warning and preview fixes listed in M3 still hold.
-- **Files changed (M4)** ·
-  - New: `src/core/profile.ts`, `src/lighting/mapping.ts`, `src/player/{media-clock,main}.ts`, `src/player/player.css`, `src/studio/player.html`, `src/devices/{sender,simulator,hub}.ts`, `src/server/{player-store,player-server,loopback}.ts`, `src/build/{worker,run-worker}.ts`, `scripts/play-ad.ts`, `tests/unit/m4.test.ts`, `tests/integration/player.test.ts`, `tests/e2e/{m4,run-m4}.ts`, `docs/OPERATOR_GUIDE.md`.
-  - Updated: `src/build/{ffmpeg,capture,pipeline}.ts`, `src/server/{app,media-routes}.ts`, `vite.config.ts` (third page), `package.json` (`play-ad`), `scripts/e2e.ts`, `tests/e2e/{walkthrough,m2,m3}.ts`, `tests/unit/boundaries.test.ts` (only the player's same-origin WebSocket is allowed).
-  - Docs: `README.md`, `docs/{AD_FORMAT,LIGHTING,ARCHITECTURE,DECISIONS}.md` (D26–D31). `examples/` is unchanged.
+  - Playwright `hasText: 'ARMED'` also matched "Unarmed"; it now uses an anchored pattern.
+  - With M1–M5 in one process, the M2 walkthrough timed out late in the run (same build-up as D31). Fixed with per-walkthrough processes.
+  - The Studio preview canvas is not bit-identical across canvas instances (GPU-backed). Exact comparisons now stay within one instance; across instances a visible-difference threshold is used (D35). Export capture is unaffected and still byte-identical.
+  - Letting the stage bar wrap resized the display when Viewer was switched on. The wrap rule was removed; the bar fits at 1366 px with narrow sliders and a short "Reset" label (accessible name "Reset viewer").
+- **Files changed (M5)** ·
+  - New: `src/devices/ddp.ts`, `scripts/test-transport.ts`, `tests/ddp-receiver.ts`, `tests/integration/transport.test.ts`, `tests/unit/viewer.test.ts`, `tests/e2e/{m5,run}.ts`, `docs/{CALIBRATION,RELEASE_READINESS}.md`.
+  - Deleted: `tests/e2e/run-m4.ts`.
+  - Updated: `src/core/{profile,evaluate}.ts`, `src/render/{stage,renderer}.ts`, `src/devices/hub.ts`, `src/server/{player-store,player-server}.ts`, `src/player/{main.ts,player.css}`, `src/studio/{player.html,store.ts,api.ts,styles.css}`, `src/studio/components/{Stage,Toolbar}.tsx`, `scripts/{e2e,play-ad}.ts`, `package.json` (`test:transport`), `tests/e2e/m4.ts`, `tests/unit/{boundaries,m4}.test.ts`.
+  - Docs: `README.md`, `docs/{AD_FORMAT,ARCHITECTURE,DECISIONS,DESIGNER_GUIDE,LIGHTING,OPERATOR_GUIDE}.md` (D32–D35). `examples/` is unchanged.
 - **Remaining failures, skipped checks and constraints** ·
   - No failing checks.
-  - Light-to-video timing was verified only as frame selection in the browser; on-screen latency, controller latency and LED latency are physical measurements for F01.
-  - The kiosk relies on the browser's own fullscreen or Edge `--kiosk`; Windows startup is documented, not configured (not authorized).
-  - Job records (Studio) and the player's device state are in memory.
-  - Interactive Ctrl+C is not automated.
-  - Revisions, packages and the video cache are never evicted.
-  - No human design or operator review yet.
-  - The stability fixes rest on observed Bun 1.4 Windows behavior (D30, D31); repeat-run evidence is below.
-- **Next file, change and test** · `src/devices/ddp.ts` and `tests/integration/transport.test.ts` with a UDP loopback receiver (T10).
+  - Nothing physical is verified: DDP delivery to a WLED controller, the `0x0B` vs `0x01` data type, latency and offset, colour and brightness, power loss, and a business day are all F01.
+  - The viewer response values are the implementer's judgement and have no designer review yet.
+  - Windows startup is documented, not configured (not authorized).
+  - Job records and the player's device state are in memory. Revisions, packages and the video cache are never evicted. Interactive Ctrl+C is not automated.
+  - Stability relies on process isolation under Bun 1.4 on Windows (D30, D31, D35).
+- **Next file, change and test** · None in software. For F01: on site, follow `docs/CALIBRATION.md` with a real controller and record the results in this file.
 
 ## Evidence log
 
+- 2026-12-20 · T10 · `bun run test:transport` → 7 pass. Cases:
+  - Header `[0x41, seq, 0x0B, 1, offset BE, length BE]`.
+  - A 3000-byte frame splits as 1440 / 1440 / 120 bytes at offsets 0, 1440 and 2880, PUSH on the last packet only, sequence wrapping 14 → 15 → 1.
+  - Destination validation refuses names, broadcast, multicast, `0.0.0.0` and bad ports.
+  - Through the player service: unarmed start sends nothing. Arm gates are checked: no confirmation → 400; simulator profile, no destination or no owner → 409; missing write header → 403. Armed frames equal `mapFrame` (LED 0 = 63,63,63, max 63). Stop sends a blackout. A takeover disarms with a blackout and no further sends. A 700 ms expiry disarms. Closing the window disarms.
+  - M4 walkthrough T10 section (real `play-ad` with `--ddp-host 127.0.0.1`): unarmed at start; refused without confirmation; ARMED; capped 300-byte frames received; Disarm blacks out, then silence.
+- 2026-12-20 · T11 · `tests/unit/viewer.test.ts` → 6 pass at frame 120:
+  - Absent and centred viewers equal the baseline.
+  - The backdrop moves against the viewer within the overscan.
+  - Front dust moves about 3.3× further than back dust.
+  - The glint shifts and stays masked.
+  - Hero, base shadow, wordmark, headline and CTA are unchanged.
+  - Near light is bounded.
+  - Reset is exact, and source and compiled bytes are unchanged.
+  - The capture page never passes a viewer.
+- 2026-12-20 · T11 · M5 browser walkthrough 10/10:
+  - The centred viewer is byte-identical.
+  - The backdrop moves; the wordmark centroid stays at 123.2 for x = 0 and 1.
+  - Plinth sum within 0.01 %; darkest edge pixel 18 (no exposed edge).
+  - Wall light 188 → 196 when near.
+  - Reset is exact; the clean screen shows 0 visibly different pixels; source unchanged; no page errors.
+  - Screenshots at 1366 × 768 reviewed: all controls on one row.
+- 2026-12-20 · M5 final · `bun run check` in the repository: 157 pass, 129 browser checks, passed. Clean copy (150 Git-visible files, path with spaces, `bun install --frozen-lockfile` → 35 packages): 157 pass, 129 browser checks, passed. Two earlier full runs, before the final stage-bar CSS fix, failed only the 3 M5 pixel checks caused by that CSS.
 - 2026-12-19/20 · T01–T07 · See earlier entries reflected in the task register; their tests still pass in every check below. Reference export: 360 frames, 108,000 lighting bytes, byte-identical video across two separate captures.
 - 2026-12-20 · Reconciliation · Baseline flake reproduced (1 failure and 1 hang across about 8 runs), caused by background-tab rAF in M2's two-page step; after the fix, 4/4 full browser runs at 95/95.
 - 2026-12-20 · T09 · `tests/unit/m4.test.ts` (19 tests):

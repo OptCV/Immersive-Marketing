@@ -50,29 +50,49 @@ Inspect the working tree and STATUS.md. Recover any partial work before adding f
 
 The [AUREL project](examples/aurel/campaign.json), [scene](examples/aurel/scene.json) and [cues](examples/aurel/cues.json) define the first build target. The built-in artwork generators still need implementation. The two [warm](examples/briefs/golden-hour.json) and [cool](examples/briefs/blue-hour.json) briefs test reuse. Both [100-zone](examples/profiles/virtual-100.json) and [reversed 200-LED](examples/profiles/reversed-200.json) profiles are simulated. No network destination is included.
 
-## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge · FFmpeg 9.1, 2026-12-20, M1–M4)
+## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge 159 · FFmpeg 9.1, 2026-12-20, M1–M5 software)
 
-M1–M3 are implemented: the AUREL browser demonstration runs from a local loopback service; designers can duplicate, create from a brief, edit, replace the product, save and reopen campaigns; and saved revisions export to verified offline playback packages (video, lighting track, poster) with a separate approval proof. Finished MP4s can be imported as flattened projects. Preview needs no FFmpeg; export and import need FFmpeg and ffprobe (`winget install --id Gyan.FFmpeg`, then open a new terminal). FFmpeg, hardware, a camera and internet access are not needed. M3 adds local FFmpeg and ffprobe for rendering. A cloud account, WSL and Docker are unnecessary.
+All five software milestones are implemented:
+- the AUREL browser demonstration runs from a local loopback service;
+- designers duplicate, create from a brief, edit, replace the product, save and reopen campaigns;
+- saved revisions export to verified offline playback packages (video, lighting track, poster) with a separate approval proof, and finished MP4s import as flattened projects;
+- a local player installs and plays packages offline with simulated LEDs, and can drive a WLED controller over DDP after explicit arming (tested on loopback only);
+- the Studio can preview a simulated viewer.
+
+Preview needs no FFmpeg. Export and import need FFmpeg and ffprobe (`winget install --id Gyan.FFmpeg`, then open a new terminal). The player needs neither. No cloud account, WSL, Docker, camera or internet is needed. The [release readiness report](docs/RELEASE_READINESS.md) lists what is verified and what remains for the field pilot.
 
 ```powershell
 bun install            # dependencies from bun.lock
-bun run doctor         # toolchain, ports, reference validity, optional tools
+bun run doctor         # toolchain, ports, workspace, reference validity, optional tools
 bun run demo           # build, then open http://127.0.0.1:4317/ (Ctrl+C stops)
 bun run dev            # Vite UI http://127.0.0.1:5173/ + service :4317 (Ctrl+C stops both)
-bun run check          # type checks, headless tests, build, M1 + M2 browser walkthroughs
+bun run check          # type checks, headless + media + transport tests, build, M1–M5 browser walkthroughs
 bun run build          # production bundle in dist/
 bun run validate-ad ./examples/aurel                     # validate a source directory or workspace project
 bun run create-ad ./examples/briefs/blue-hour.json       # new project from a brief (add --canvas 1920x1080)
 bun run build-ad ./examples/aurel --lighting hybrid      # export a package (about 80 s at 1080 × 1920; --quality draft, --lighting cinematic|ambient)
 bun run inspect-ad .\workspace\packages\<package-id>    # verify a package (file set, SHA-256, video, poster)
 bun run play-ad .\workspace\packages\<package-id> --simulate   # offline player: http://127.0.0.1:4320/player.html (?kiosk=1)
+bun run test:transport # DDP adapter against a UDP receiver on 127.0.0.1 only
 ```
 
-Other commands: `bun run test` (headless and media tests; the media tests skip with a notice if FFmpeg or a browser is missing), `bun run test:e2e` (browser walkthroughs; screenshots in `proofs/m1/`–`proofs/m3/`; `-- --skip-media` skips the export walkthrough), `bun run check -- --fast` (skip the browser), `bun run demo -- --no-build --open`. Change the port with `$env:IMMERSIVE_PORT=4318`. Browser tests drive the installed Microsoft Edge or Google Chrome through `playwright-core`; with neither installed they are reported as skipped.
+Other commands:
+- `bun run test`: headless, media, player and transport tests. Media tests skip with a notice if FFmpeg or a browser is missing.
+- `bun run test:e2e`: browser walkthroughs, one process each; screenshots in `proofs/m1/` to `proofs/m5/`. Add `-- --skip-media` to skip export and player.
+- `bun run check -- --fast`: skip the browser walkthroughs.
+- `bun run demo -- --no-build --open`.
 
-**In the Studio.** Space plays or pauses, ← and → step one frame, Home returns to frame 0. The left panel hides or solos roles and elements for inspection only. **Wall light** and **Zones** sit above the display. Select the `glintExit` marker chip to move the shared marker temporarily; **Reset to 180** restores it. **Clean screen** shows the bare advertisement fullscreen; Escape returns. `?frame=180` opens paused on a frame; `?project=<id>` opens a workspace project.
+Change the port with `$env:IMMERSIVE_PORT=4318`. Browser tests drive the installed Microsoft Edge or Google Chrome through `playwright-core`; with neither installed they are reported as skipped.
 
-**Playback** on a display computer needs only the built app and the package folder: see the [operator guide](docs/OPERATOR_GUIDE.md) for transfer, kiosk, profiles, calibration patterns, recovery and manual Windows startup. Light output is simulated until T10.
+**In the Studio.**
+- Space plays or pauses, ← and → step one frame, Home returns to frame 0.
+- The left panel hides or solos roles and elements for inspection only.
+- **Wall light**, **Zones** and **Viewer** sit above the display.
+- Select the `glintExit` marker chip to move the shared marker temporarily; **Reset to 180** restores it.
+- **Clean screen** shows the bare advertisement fullscreen; Escape returns.
+- `?frame=180` opens paused on a frame; `?project=<id>` opens a workspace project.
+
+**Playback** on a display computer needs only the built app and the package folder. The [operator guide](docs/OPERATOR_GUIDE.md) covers transfer, kiosk, profiles, calibration patterns, recovery, physical output and manual Windows startup; the [calibration guide](docs/CALIBRATION.md) covers the on-site LED setup.
 
 **Exports** go to `workspace\packages\<package-id>\` (exactly `manifest.json`, `video.mp4`, `lighting.rgb`, `poster.webp`; never overwritten) with the approval sheet and clean frames in `workspace\proofs\<package-id>\`. In the Studio use **Export**; to import a finished video use **Projects → Import finished video**. FFmpeg is found on PATH, on the saved Windows PATH (so a fresh install works without restarting the service), or through `$env:IMMERSIVE_FFMPEG` / `$env:IMMERSIVE_FFPROBE`.
 

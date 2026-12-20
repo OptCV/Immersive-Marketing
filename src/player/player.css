@@ -202,3 +202,14 @@ body.kiosk #video {
 #empty[hidden] {
   display: none;
 }
+#ddp-status.armed {
+  color: #ff7b72;
+  font-weight: 600;
+}
+#ddp-host {
+  height: 28px;
+  border: 1px solid #41444c;
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 0 6px;
+}

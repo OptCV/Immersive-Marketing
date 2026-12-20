@@ -8,7 +8,8 @@ export const profileSchema = z
   .strictObject({
     version: z.number().int().positive(),
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'must be a lowercase identifier'),
-    transport: z.enum(['simulator']),
+    // 'ddp' marks a profile meant for a physical WLED controller; the destination lives in the player's output.json, never here.
+    transport: z.enum(['simulator', 'ddp']),
     edgeCounts: z.tuple([positiveInt, positiveInt, positiveInt, positiveInt]),
     physicalZeroSlot: z.number().int().min(0),
     direction: z.union([z.literal(1), z.literal(-1)]),

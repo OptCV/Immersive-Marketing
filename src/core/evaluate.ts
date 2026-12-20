@@ -3,6 +3,7 @@
 // touch the source). Output: canvas-space drawing instructions and lighting
 // intent. No React, DOM, Bun, filesystem or hardware access.
 import { evaluateCinematicFrame } from '../lighting/cues.ts'
+import { linearToByte, srgbToLinear } from '../lighting/color.ts'
 import type { EdgeLayout } from '../lighting/layout.ts'
 import { clamp01, lerp, peakEnvelope, signedFrameDistance, smoothstep } from './math.ts'
 import { elementRandom, hashSeed } from './rng.ts'
@@ -13,6 +14,27 @@ import type { ResolvedElement, ValidatedProject } from './validate.ts'
 
 export type ViewerInput = { present: boolean; x: number; proximity: number }
 export const NEUTRAL_VIEWER: ViewerInput = Object.freeze({ present: false, x: 0.5, proximity: 0 })
+
+/**
+ * How the scene answers a simulated viewer (T11). All responses are bounded,
+ * deterministic functions of (x, proximity); an absent viewer changes nothing.
+ * dx = x − 0.5 ∈ [−0.5, 0.5]; the backdrop moves against the viewer.
+ */
+export const VIEWER_RESPONSE = {
+  /** Backdrop travel at the far left/right, as a fraction of the overscan (never more than all of it). */
+  backdrop: 0.9,
+  /** Dust travel per unit dx, as a fraction of the canvas width: far (back) slower than near (front). */
+  dustBack: 0.03,
+  dustFront: 0.1,
+  /** Glint progress shift per unit dx (the highlight stays clipped to the product's alpha). */
+  glint: 0.12,
+  /** Extra wall light at full proximity, in linear light (1.35 = +35 %). */
+  light: 0.35,
+} as const
+
+function viewerDx(v: ViewerInput): number {
+  return v.present ? Math.min(1, Math.max(0, v.x)) - 0.5 : 0
+}
 
 /** Temporary inspection state. Lives outside the source and never reaches an export. */
 export type Inspection = {
@@ -54,6 +76,8 @@ export type DrawOp =
       type: 'stoneStage'
       rect: Rect
       offset: Point
+      /** Viewer parallax for the far backdrop only (the plinth under the product stays). Clamped to the overscan. */
+      backdropOffset: Point
       groundX: number
       groundY: number
       plinthRadius: number
@@ -358,11 +382,13 @@ export function evaluateScene(
           const a = asset as StoneStageAsset
           const ox = a.overscan * W
           const oy = a.overscan * H
+          const travel = Math.max(-ox, Math.min(ox, -viewerDx(viewer) * 2 * VIEWER_RESPONSE.backdrop * ox))
           op = {
             ...base,
             type: 'stoneStage',
             rect: { x: -ox, y: -oy, w: W + 2 * ox, h: H + 2 * oy },
             offset: [0, 0],
+            backdropOffset: [travel, 0],
             groundX,
             groundY,
             plinthRadius,
@@ -383,7 +409,10 @@ export function evaluateScene(
             ...base,
             type: 'goldDust',
             plane,
-            particles: dustParticles(campaign.seed, el.id, a.count, plane, frame, campaign.frameCount, W, H, keepOut),
+            particles: dustParticles(campaign.seed, el.id, a.count, plane, frame, campaign.frameCount, W, H, keepOut).map((p) => {
+              const shift = -viewerDx(viewer) * (plane === 'front' ? VIEWER_RESPONSE.dustFront : VIEWER_RESPONSE.dustBack) * W
+              return shift === 0 ? p : { ...p, x: p.x + shift }
+            }),
             color: paletteColor(project, 'light', '#FFC276'),
             glow: paletteColor(project, 'metal', '#DEB871'),
           }
@@ -395,7 +424,7 @@ export function evaluateScene(
         break
       case 'glint': {
         if (!subject) break
-        const progress = clamp01(sampleTrack(el.resolvedTracks.progress, frame, 0))
+        const progress = clamp01(sampleTrack(el.resolvedTracks.progress, frame, 0) + viewerDx(viewer) * VIEWER_RESPONSE.glint)
         op = { ...base, type: 'glint', subject, progress, color: paletteColor(project, el.colorSlot, '#FFFFFF') }
         break
       }
@@ -455,6 +484,11 @@ export function evaluateScene(
     frameCount: campaign.frameCount,
     loop: campaign.loop,
   })
+  // A nearer viewer gets gently more wall light (bounded; device caps still apply later).
+  if (viewer.present && viewer.proximity > 0) {
+    const gain = 1 + VIEWER_RESPONSE.light * Math.min(1, Math.max(0, viewer.proximity))
+    for (let i = 0; i < rgb.length; i++) rgb[i] = linearToByte(Math.min(1, srgbToLinear(rgb[i]!) * gain))
+  }
 
   return {
     frame,
