@@ -1,0 +1,84 @@
+# Immersive Ad Package · v1 contract
+
+A **source** is editable. A **playback package** contains the approved result. A **device profile** adapts that result to one installation. Keep all three portable within their intended context. The sample JSON files are reference inputs for implementation. They are data, never scripts.
+
+## Editable source
+
+Use the [AUREL campaign](../examples/aurel/campaign.json), [scene](../examples/aurel/scene.json) and [cue definitions](../examples/aurel/cues.json) as the minimum compatible example. A generated demo may have no external artwork. A client project should retain `originals/` with unchanged source files and usage notes, and `assets/` with working copies referenced by relative path.
+
+| Field in campaign.json | Contract |
+| --- | --- |
+| `format`, `version` | Literal `immersive-source` and semantic format version, starting at `1.0.0`. |
+| `id`, `revision`, `title` | Stable lowercase slug, positive integer revision, human display name. A duplicate gets a new ID. Saving edits increments the revision. |
+| `template`, `kind` | Template ID and positive integer template version for layered work. Source kind is `layered` or `flattened`. |
+| `canvas` | Positive even integer width and height in pixels and `colorSpace` of `srgb`. Default 1080 × 1920. Support a smaller preview. Benchmark 4K separately. |
+| `fps`, `frameCount`, `loop` | Positive integer frames per second, positive integer count and boolean. Duration comes from count divided by fps. |
+| `seed`, `markers` | Unsigned 32-bit seed and a map of unique marker names to integer frames in the interval [0, frameCount). |
+| `scene`, `lighting` | Relative JSON members. Each layered source resolves both files within the current revision. |
+| `palette` | Named six-digit sRGB hex colors. A color-slot reference must exist. |
+| `assets` | Registry with unique IDs. Each entry selects exactly one allowlisted built-in generator or one project-local file with a supported type. |
+
+For file assets include stable ID, relative path, media type and original credit or source note. Check real bytes and bounds. Imported files must not resolve outside the campaign, even through path aliases. Support PNG with transparency, JPEG and WebP. Optional source-only files may include 3D models, depth maps and original design files. Never execute a generator named by a path. Dispatch built-ins from a fixed local registry.
+
+For `flattened` sources require one primary video asset ID and a crop or contain policy. Permit absence of a layered scene and template. After normalization the decoded output defines the frame count. Provide lighting and proofing. Do not expose imaginary independent product assets.
+
+## Six semantic roles
+
+| Key | Data location | Rendering rule |
+| --- | --- | --- |
+| `background` | Scene elements | Complete set extending beyond crop |
+| `atmosphere` | Scene elements | Seeded haze or dust, may straddle other layers |
+| `subject` | Scene elements | Artwork with independent geometry, alpha and anchor |
+| `visualEffects` | Scene elements | Independent glints, shadows and trails with explicit subject bindings |
+| `branding` | Scene elements | Editable overlays and local text |
+| `environmentalLighting` | Cue document | Timed output, no pixels on the visual canvas |
+
+Allow multiple elements or zero elements for visual roles. AUREL exercises all six. Preserve an empty cue track when lighting is disabled. Do not encode a specific LED count into the artwork.
+
+## Scene semantics
+
+The scene lists `elements`. Every element has a unique `id`, `role`, explicit numeric `z`, `kind` and boolean `visible`. Sort by z, then ID in a deterministic ascending order. Evaluate dependencies independently of draw order. Draw the contact shadow below its subject even when the subject appears later in the array.
+
+- **Coordinates.** The top left is [0, 0]. The center is [0.5, 0.5]. Position is the location of the anchor in canvas units. Anchor is measured in local object fractions. Box width and height are fractions of canvas dimensions. AUREL uses a bottom-center anchor at [0.5, 0.71] on the stage. Use position and anchor [0.5, 0.5], box [1, 1], opacity 1, scale 1 and clockwise rotation 0 degrees as defaults. Non-text assets preserve aspect ratio. Allow intentional overscan, warn on accidental clipping.
+- **Asset kind.** Resolve `assetId` against the registry. Apply `contain` or `cover`. Implement `stoneStage` with overscan, `perfumeBottle` with `faceted` and `round` silhouettes, and `goldDust` with count and a deterministic back or front plane. Use a seed derived from the project and element ID so toggling one element leaves the others stable.
+- **Text kind.** Use `content` as literal text, a local typeface, center alignment by default, `fontSize` as a fraction of canvas height and `colorSlot` from the palette. Warn if a longer title exceeds safe margins. Do not silently clip the offer.
+- **Attached effects.** Resolve `subjectId` to a subject. A `shadow` follows the base anchor. A `glint` is masked by the active alpha. A `trail` starts at the product and can leave its outline. For subject inspection, hiding a subject suppresses its dependent effects. When inspecting only effects, compute required transforms and masks offscreen. Never draw the missing subject as a mask substitute.
+- **Time.** Default element interval is [0, frameCount). Frame 0 is first. When looping, frame 360 maps to 0 in the sample. Use integer authored keyframes with `at` set to a frame or an object containing `marker` and integer `offset`. Resolve markers before sorting. Reject duplicate resolved times on a property. Hold outside the track and interpolate linearly between adjacent keys unless an explicit easing is provided. Animatable opacity and progress range from 0 to 1.
+- **Visibility.** Saved element and role visibility determines production output. Inspection overrides, solo, simulated viewer and software brightness preview stay outside the source. A committed marker edit affects every linked event.
+
+### Reader notes for v1.0.0 (implemented in `src/core/`)
+
+- Every object is parsed strictly. Unknown fields are errors, so a typo or a script-like hook (for example `onload`) is rejected rather than ignored. Compatible additions require a reader update.
+- Optional text fields, all backward compatible with the reference scene: `typeface` (`serif` or `sans`; default `serif` when `fontSize` ≥ 0.03, otherwise `sans`), `letterSpacing` in em (default 0.32 for all-caps copy, 0.14 for sans, 0.03 for serif) and `align` (default `center`). Bundled typefaces are Cormorant Garamond and Jost (SIL OFL, served locally).
+- Optional element fields `start` and `end` set the active interval [start, end). Animatable track keys are `opacity`, `progress`, `x`, `y`, `scale` and `rotation`; a keyframe may set `easing` to `linear` (default) or `smoothstep` for the segment it starts.
+- An `asset` element may carry `subjectId` to attach packaging to a subject. Bindings are checked for existence and cycles before role rules. Effects (`shadow`, `glint`, `trail`) must bind to an artwork element in the `subject` role.
+- A `trail` element carries its own `edge`, `peakMarker`, `attackFrames` and `releaseFrames`. Its head reaches the named display edge at the marker frame.
+- Cues accept optional `easing` (default `smoothstep`) and `blend` (`mix` default, or `add`). `hold` defaults `fadeInFrames` and `fadeOutFrames` to 0.
+- File assets are validated (relative containment, PNG, JPEG or WebP, credit) but are not drawn before local import lands in T04; the loader reports a warning. `flattened` sources are rejected by the layered loader until T06.
+
+## Briefs and validation
+
+Both [warm](../examples/briefs/golden-hour.json) and [cool](../examples/briefs/blue-hour.json) briefs instantiate template `fragrance-window` version 1. Bind template ID, title, product shape or supplied replacement, copy, palette, bloom intensity and marker value. Parameterize optional background and logo overrides through validated asset IDs. A new campaign must never require editing source code. Keep generated projects separate from the reference fixtures.
+
+Validate structure with Zod at every import boundary. Derive TypeScript types. Then validate cross-file semantics. Check resource limits, finite numbers, duplicate IDs, unresolved colors or bindings, cycles, marker positions, bounds, alpha expectations, decoded dimensions, timing and file containment. Return a precise error such as “scene.json · reflection · subjectId refers to missing element hero”. Use warnings for issues a designer can intentionally accept. Block invalid or unsafe inputs.
+
+## Compiled playback v1
+
+A published directory contains exactly `manifest.json`, `video.mp4`, `lighting.rgb` and `poster.webp`. A separate proof directory holds the annotated contact sheet and any diagnostics. A player installation must not require campaign sources or FFmpeg for normal playback. Give each export its own package ID even if the same source revision is compiled with different lighting modes.
+
+| Manifest member | Required meaning |
+| --- | --- |
+| `format`, `version`, `mode` | `immersive-ad`, `1.0.0` and `prerendered` |
+| `packageId`, `sourceId`, `sourceRevision`, `builderVersion` | Immutable identity and build provenance |
+| `video` | Relative path, codec, width, height, integer fps, frameCount, loop, zero first presentation timestamp and declared color handling |
+| `lighting` | Relative path, mode, `rgb8` encoding, frame-major order, four logical edge counts, sample frames equal to video frame count and one sample set per frame |
+| `poster` | Path to clean WebP still and source frame number |
+| `files` | For each of the three payloads, path, exact length in bytes and SHA-256 digest. Do not hash the manifest into itself. |
+
+Check the declared file set, lengths, hashes, playable media and frame/time correspondence before activation. Integrity checks detect damaged transfers. They do not establish publisher identity. Reject unknown major versions. Accept only understood compatible changes. Preserve the original if migration is needed and test a round trip on a copy. Keep device addresses, host paths, credentials, source-only artwork and executable code out of the export.
+
+A later `realtime` mode may carry bounded scene data, approved assets and an MP4 fallback. Reserve the concept only. The v1 player must reject unsupported modes rather than silently run the wrong experience.
+
+## Installation profile
+
+Use [virtual-100](../examples/profiles/virtual-100.json) and [reversed-200](../examples/profiles/reversed-200.json). Both are simulation-only. The profile is local. Its `version` is a positive integer independent of the campaign version. Validate four positive edge counts, zero-based slot, direction of 1 or −1, finite three-channel gains, cap from 0 to 1 and signed millisecond compensation. Use the [lighting rules](LIGHTING.md) for physical mapping. A real profile adds a trusted operator-configured destination outside the campaign and requires explicit arming.

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "virtual-100",
+  "transport": "simulator",
+  "edgeCounts": [
+    18,
+    32,
+    18,
+    32
+  ],
+  "physicalZeroSlot": 0,
+  "direction": 1,
+  "brightnessCap": 0.25,
+  "gains": [
+    1,
+    1,
+    1
+  ],
+  "offsetMs": 0
+}

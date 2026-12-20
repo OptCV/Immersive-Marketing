@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "reversed-200",
+  "transport": "simulator",
+  "edgeCounts": [
+    36,
+    64,
+    36,
+    64
+  ],
+  "physicalZeroSlot": 199,
+  "direction": -1,
+  "brightnessCap": 0.25,
+  "gains": [
+    1,
+    1,
+    1
+  ],
+  "offsetMs": 0
+}

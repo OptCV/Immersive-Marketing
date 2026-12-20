@@ -1,0 +1,50 @@
+{
+  "format": "immersive-source",
+  "version": "1.0.0",
+  "id": "aurel-golden",
+  "revision": 1,
+  "title": "AUREL · Golden Hour",
+  "template": {
+    "id": "fragrance-window",
+    "version": 1
+  },
+  "kind": "layered",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "colorSpace": "srgb"
+  },
+  "fps": 30,
+  "frameCount": 360,
+  "loop": true,
+  "seed": 8721,
+  "markers": {
+    "glintExit": 180
+  },
+  "scene": "scene.json",
+  "lighting": "cues.json",
+  "palette": {
+    "back": "#291332",
+    "glass": "#CF7727",
+    "metal": "#DEB871",
+    "light": "#FFC276",
+    "type": "#FFF1D9"
+  },
+  "assets": [
+    {
+      "id": "set",
+      "generator": "stoneStage",
+      "overscan": 0.1
+    },
+    {
+      "id": "bottle",
+      "generator": "perfumeBottle",
+      "shape": "faceted"
+    },
+    {
+      "id": "dust",
+      "generator": "goldDust",
+      "count": 48
+    }
+  ]
+}

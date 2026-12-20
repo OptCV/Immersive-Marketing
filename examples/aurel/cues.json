@@ -1,0 +1,75 @@
+{
+  "role": "environmentalLighting",
+  "mode": "hybrid",
+  "layout": [
+    18,
+    32,
+    18,
+    32
+  ],
+  "baseColor": "#160B08",
+  "sampleDepth": 0.04,
+  "cues": [
+    {
+      "id": "dawn",
+      "effect": "fade",
+      "start": 0,
+      "end": 60,
+      "target": {
+        "edge": "left",
+        "from": 0,
+        "to": 1
+      },
+      "color": "#FFC276",
+      "intensity": 0.18,
+      "priority": 5
+    },
+    {
+      "id": "sweep",
+      "effect": "sweep",
+      "start": 60,
+      "end": 150,
+      "target": {
+        "edge": "top",
+        "from": 0,
+        "to": 1
+      },
+      "color": "#FFC276",
+      "intensity": 0.42,
+      "priority": 10
+    },
+    {
+      "id": "bottle-glint-wall",
+      "effect": "bloom",
+      "target": {
+        "edge": "right",
+        "from": 0.2,
+        "to": 0.8
+      },
+      "peakMarker": "glintExit",
+      "attackFrames": 30,
+      "releaseFrames": 30,
+      "color": "#FFC276",
+      "intensity": 0.55,
+      "easing": "smoothstep",
+      "blend": "mix",
+      "priority": 10
+    },
+    {
+      "id": "hero-halo",
+      "effect": "hold",
+      "start": 210,
+      "end": 360,
+      "target": {
+        "edge": "all",
+        "from": 0,
+        "to": 1
+      },
+      "fadeInFrames": 12,
+      "fadeOutFrames": 60,
+      "color": "#FFC276",
+      "intensity": 0.16,
+      "priority": 5
+    }
+  ]
+}

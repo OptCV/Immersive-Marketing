@@ -1,0 +1,21 @@
+{
+  "template": {
+    "id": "fragrance-window",
+    "version": 1
+  },
+  "title": "AUREL · Golden Hour",
+  "id": "aurel-golden",
+  "artwork": "faceted",
+  "wordmark": "AUREL",
+  "headline": "Golden Hour",
+  "cta": "Discover the collection",
+  "palette": {
+    "back": "#291332",
+    "glass": "#CF7727",
+    "metal": "#DEB871",
+    "light": "#FFC276",
+    "type": "#FFF1D9"
+  },
+  "lightIntensity": 0.55,
+  "glintExit": 180
+}

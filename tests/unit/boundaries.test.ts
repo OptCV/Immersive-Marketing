@@ -1,0 +1,48 @@
+// Architecture boundary checks: the scene evaluator and lighting math stay
+// portable; the renderer does not reach into storage, the server or the UI.
+import { describe, expect, test } from 'bun:test'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const SRC = resolve(import.meta.dir, '../../src')
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    return statSync(path).isDirectory() ? files(path) : /\.(ts|tsx)$/.test(name) ? [path] : []
+  })
+}
+
+function imports(path: string): string[] {
+  return [...readFileSync(path, 'utf8').matchAll(/(?:import|export)[^'"]*from\s+['"]([^'"]+)['"]|import\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? m[2]!)
+}
+
+describe('module boundaries', () => {
+  test('core and lighting import nothing platform-specific', () => {
+    for (const dir of ['core', 'lighting']) {
+      for (const file of files(join(SRC, dir))) {
+        for (const spec of imports(file)) {
+          expect(spec === 'zod' || spec.startsWith('./') || spec.startsWith('../core/') || spec.startsWith('../lighting/')).toBe(true)
+        }
+        const text = readFileSync(file, 'utf8')
+        expect(text).not.toMatch(/\b(document|window|navigator|Bun|process|fetch|localStorage)\b\s*[.(]/)
+      }
+    }
+  })
+
+  test('render depends only on core, lighting and local fonts', () => {
+    for (const file of files(join(SRC, 'render'))) {
+      for (const spec of imports(file)) {
+        expect(spec.startsWith('./') || spec.startsWith('../core/') || spec.startsWith('../lighting/') || spec.startsWith('@fontsource/')).toBe(true)
+      }
+    }
+  })
+
+  test('no source file references remote resources or device APIs', () => {
+    for (const file of files(SRC)) {
+      const text = readFileSync(file, 'utf8')
+      expect(text).not.toMatch(/getUserMedia|new WebSocket|\bdgram\b|createSocket/)
+      expect(text).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z]/i)
+    }
+  })
+})

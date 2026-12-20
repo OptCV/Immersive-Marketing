@@ -1,0 +1,21 @@
+{
+  "template": {
+    "id": "fragrance-window",
+    "version": 1
+  },
+  "title": "AUREL · Blue Hour",
+  "id": "aurel-blue",
+  "artwork": "round",
+  "wordmark": "AUREL",
+  "headline": "Blue Hour",
+  "cta": "Explore the evening edition",
+  "palette": {
+    "back": "#102338",
+    "glass": "#356F94",
+    "metal": "#ABBCD5",
+    "light": "#DAEEFF",
+    "type": "#F1F8FF"
+  },
+  "lightIntensity": 0.42,
+  "glintExit": 180
+}
