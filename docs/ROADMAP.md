@@ -52,9 +52,13 @@ The post-M5 kit in `PostM5/` (prompts, guides, two GLB fixtures, a replay trace 
 
 **T15 · Deliver and validate a reusable campaign.** Requires T14. An interactive AUREL variant using the two supplied GLBs through the real importer, Gold and Blue variants, a simulation toggle, an explicitly saved default variant, export of an ordinary v1 package containing the 3D motion, replay against real 3D, failure and no-WebGL smoke tests, measured performance and proof. Stop before M7.
 
-## M7 · Live edition (not started; prompt in `PostM5/guides/NEXT_PROMPTS.md`)
+## M7 · Live edition (prompt in `PostM5/guides/NEXT_PROMPTS.md`)
 
-**T16 · Live package contract** beside an unchanged, independently valid v1 fallback. **T17 · Live player and recovery** with the same evaluator, 3D adapter and reducer as Studio. **T18 · Physical lighting and timing**: per-variant base track plus bounded viewer accent through the existing safe device path. See [playback and vision](../PostM5/guides/PLAYBACK_VISION.md).
+**T16 · Live package contract.** Requires M6. Two selectable outputs from one saved revision: the unchanged v1 film package, and a live edition with a versioned envelope, closed feature list, validated scene data, behaviors, approved assets, per-variant base light, accent bounds and an independently valid v1 fallback (D41). No executable scene code, Studio files or device data. The strict v1 reader is not weakened.
+
+**T17 · Live player and recovery.** Requires T16. The player installs either edition, preflights capability, and plays the live scene with the Studio's evaluator, renderer, 3D adapter and reducer on a monotonic authored clock. An operator test mode replays traces. GPU loss, model or render failure, sustained overload or a failed preflight hand picture and light to the film together, with no automatic retry and a bounded restart guard (D42).
+
+**T18 · Physical lighting and timing.** Requires T17. A versioned live command; the service mixes the variant's approved base track with a bounded directional accent from the same evaluated state, through the existing mapping, ceiling, epoch, ownership, expiry and blackout (D43). Simulator and loopback only; F01/F02 stay separate. See [playback and vision](../PostM5/guides/PLAYBACK_VISION.md).
 
 ## M8 · One camera (not started)
 

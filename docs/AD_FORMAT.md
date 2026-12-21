@@ -102,7 +102,35 @@ Implemented manifest (v1.0.0, `src/core/package.ts`) also records `sourceKind`, 
 
 Check the declared file set, lengths, hashes, playable media and frame/time correspondence before activation. Integrity checks detect damaged transfers. They do not establish publisher identity. Reject unknown major versions. Accept only understood compatible changes. Preserve the original if migration is needed and test a round trip on a copy. Keep device addresses, host paths, credentials, source-only artwork and executable code out of the export.
 
-A later `realtime` mode may carry bounded scene data, approved assets and an MP4 fallback. Reserve the concept only. The v1 player must reject unsupported modes rather than silently run the wrong experience.
+The v1 player must reject unsupported modes rather than silently run the wrong experience. Live scenes are a separate edition (below), never a v1 mode.
+
+## Live edition v1 (M7)
+
+An optional second output from the same saved revision (D41), built by **Export → Film + live edition** or `bun run build-ad <source> --edition live`. It is published to `workspace/live/<live-id>/`, beside the ordinary v1 package in `workspace/packages/`. Give old players the v1 package (or the edition's `fallback/` folder), never the outer folder: the unchanged v1 reader refuses it.
+
+```text
+live-manifest.json             envelope (never hashed into itself)
+runtime/scene.json             { format: "immersive-live-scene", version: 1, campaign, scene, cues }
+runtime/behaviors.json         { format: "immersive-live-behaviors", version: 1, interaction | null, input: { staleMs, sensorLoss: "neutral" } }
+runtime/lighting/accent.json   { format: "immersive-live-accent", version: 1, maxMix ≤ 0.5, falloff, singleViewerOnly: true, colors: { variant: hex } }
+runtime/lighting/<variant>.rgb base light per variant: rgb8, frame-major, same layout and length as the film's track
+runtime/assets/<asset-id>.glb|png|jpg|webp   approved models and artwork referenced by the scene
+fallback/                      manifest.json, video.mp4, lighting.rgb, poster.webp — a byte copy of the v1 package
+```
+
+| `live-manifest.json` member | Meaning |
+| --- | --- |
+| `format`, `version`, `edition`, `reader` | `immersive-live`, `1.0.0`, `live`, `immersive-live-player/1`. A reader refuses another major. |
+| `packageId`, `sourceId`, `sourceRevision`, `title`, `builderVersion`, `builtAt` | Identity and provenance. Live ids are `<source>-r<revision>-live-<UTC stamp>-<random>`. |
+| `requiredFeatures` | From the closed list `scene-v2`, `model3d`, `raster-assets`, `interaction`, `lighting-accent`. Anything else is refused, never partially granted. |
+| `canvas`, `timebase` | Size and `{ fps, frameCount, loop }`; must equal the scene and the fallback. |
+| `defaultVariant`, `variants[]` | The saved default and `{ key, name }` for each variant (`authored` for a plain campaign). |
+| `budgets` | `modelBytes`, `triangles`, `textureBytes`, `renderMsP95` (30), `warmupMs` (15000), `minTextureSize` (2048). |
+| `runtime`, `lighting` | Fixed runtime paths; lighting mode, rgb8 frame-major, edges, frames, zones and `tracks: { variant: path }`. |
+| `fallback` | `{ path: "fallback", packageId, manifestSha256 }`. |
+| `files[]` | Every other member: `{ path, type, bytes, sha256 }`. The type fixes where the path may live (scene, behaviors, accent, lighting, model, image, fallback). |
+
+**Reader rules** (`src/build/verify-live.ts`). The root holds exactly `live-manifest.json`, `runtime/` and `fallback/`. Every file on disk must be listed, every listed file must exist, and links are refused. Paths are lowercase, relative, without traversal, and placed by type. Sizes and SHA-256 digests must match. Models pass the D39 intake policy again and stay within the budgets. The runtime documents must load with the Studio validator and reference exactly the listed assets, and the variants, default and accent colours must agree. The fallback must verify as a v1 package of the same source revision, timebase and lighting layout, and the default variant's track must equal `fallback/lighting.rgb`. The default track is the film's own bytes. Other variants are compiled in the same lighting mode; their ambient part is sampled from capture frames before encoding.
 
 ## Installation profile
 

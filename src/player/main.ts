@@ -2,6 +2,12 @@
 // own timeline; light follows the presented media timestamp (MediaLightClock).
 // Frame selections go to the local service over a same-origin WebSocket; the
 // service maps and sends them. If light fails, the video keeps playing.
+//
+// A live edition (T17) plays its runtime scene on a canvas through LivePlayer
+// after a capability preflight, and falls back to its approved film (this
+// page's ordinary v1 path) on failure. One clock and one light owner at a time:
+// every switch starts a new light epoch, so late messages of the other mode
+// are dropped by the service.
 import './player.css'
 import { checkManifest, type Manifest } from '../core/package.ts'
 import type { InstallationProfile } from '../core/profile.ts'
@@ -10,9 +16,16 @@ import { zonesFor, type EdgeLayout } from '../lighting/layout.ts'
 import { channelCap, slotForLed, testPattern, type TestPattern } from '../lighting/mapping.ts'
 import { drawWall } from '../render/wall.ts'
 import { MediaLightClock, StallMonitor, type PlaybackState } from './media-clock.ts'
+import type { LiveManifest } from '../core/live.ts'
+import { LivePlayer, type LiveCommand, type PreflightCheck } from './live.ts'
+import { INITIAL_LIVE, liveTransition, type LiveEvent, type LiveMachine } from './live-state.ts'
 
+type LiveHealth = { attempts: number; lastReason: string | null; limit: number; blocked: boolean }
 type State = {
   active: string | null
+  edition: 'standard' | 'live'
+  live: LiveManifest | null
+  liveHealth: LiveHealth | null
   manifest: Manifest | null
   packages: { packageId: string; title: string; sourceRevision: number; mode: string; builtAt: string; active: boolean }[]
   profiles: InstallationProfile[]
@@ -29,6 +42,7 @@ type DeviceStatus = {
   output: string
   mode: string
   dropped: { stale: number; invalid: number; notOwner: number }
+  live?: { variant: string | null; frame: number; x: number; mix: number; expired: boolean } | null
   sender: { state: string; sent: number; replaced: number; failed: number; lastError?: string }
   physical?: { armed: true; destination: string; loopback: boolean; state: string; sent: number; failed: number; packets: number; lastError?: string } | { armed: false; lastDisarm: string | null }
 }
@@ -57,6 +71,16 @@ let ws: WebSocket | null = null
 let owner = false
 let myId = ''
 let lightError: string | null = null
+const liveCanvas = $<HTMLCanvasElement>('live')
+const params = new URLSearchParams(location.search)
+/** Which surface owns the picture and the light: the approved film or the live scene. */
+let mode: 'film' | 'live' = 'film'
+let live: LivePlayer | null = null
+let machine: LiveMachine = INITIAL_LIVE
+/** Monotonic light epoch across both modes (the service drops anything older). */
+let lightEpoch = 0
+let healthyReported = false
+let lastChecks: PreflightCheck[] = []
 
 function chip(id: string, text: string, kind: 'ok' | 'warn' | 'error' | '') {
   const el = $(id)
@@ -119,13 +143,13 @@ async function loadPackage(): Promise<void> {
   }
   manifest = check.manifest
   layout = manifest.lighting.edges
-  $('title').textContent = `${manifest.title} · r${manifest.sourceRevision} · ${manifest.lighting.mode} · ${manifest.packageId}`
+  $('title').textContent = state.edition === 'live' && state.live ? `${state.live.title} · r${state.live.sourceRevision} · live edition · ${state.live.packageId}` : `${manifest.title} · r${manifest.sourceRevision} · ${manifest.lighting.mode} · ${manifest.packageId}`
   const seek = $<HTMLInputElement>('seek')
   seek.max = String(manifest.video.frameCount - 1)
   clock = new MediaLightClock({ fps: manifest.video.fps, frameCount: manifest.video.frameCount, loop: manifest.video.loop }, Number($<HTMLInputElement>('offset').value) || 0)
   // Light track: verified by the service; re-check the length here and play the video regardless.
   try {
-    const res = await fetch(`/api/player/packages/${manifest.packageId}/files/lighting.rgb`)
+    const res = await fetch(`/api/player/packages/${state.active}/files/lighting.rgb`)
     const bytes = new Uint8Array(await res.arrayBuffer())
     const expected = manifest.lighting.frames * manifest.lighting.zonesPerFrame * 3
     if (!res.ok || bytes.length !== expected) throw new Error(`lighting.rgb has ${bytes.length} bytes, expected ${expected}`)
@@ -138,10 +162,203 @@ async function loadPackage(): Promise<void> {
     warn(`Lighting disabled: ${lightError}. The video continues.`)
   }
   video.loop = manifest.video.loop
-  video.src = `/api/player/packages/${manifest.packageId}/files/video.mp4`
+  video.src = `/api/player/packages/${state.active}/files/video.mp4`
   layoutStage()
+  if (state.edition === 'live' && state.live) {
+    video.poster = `/api/player/packages/${state.active}/files/poster.webp`
+    await beginLive(state.live)
+    return
+  }
   void video.play().catch(() => undefined)
 }
+
+// ---------------------------------------------------------------- live edition (T17)
+
+function dispatch(e: LiveEvent) {
+  machine = liveTransition(machine, e)
+  const st = $('live-status')
+  st.dataset.phase = machine.phase
+  st.dataset.cause = machine.cause ?? ''
+  st.textContent =
+    machine.phase === 'live' ? 'Live scene playing' : machine.phase === 'preflight' ? 'Preflight…' : machine.phase === 'fading' ? 'Fading to the approved film…' : machine.phase === 'fallback' ? `Approved film (fallback): ${machine.reason}` : 'Not started'
+  chip('chip-live', machine.phase === 'live' ? 'Live' : machine.phase === 'fallback' ? 'Film (fallback)' : machine.phase === 'preflight' ? 'Preflight' : 'Live', machine.phase === 'live' ? 'ok' : machine.phase === 'fallback' ? 'warn' : '')
+  $<HTMLButtonElement>('live-retry').disabled = machine.phase !== 'fallback'
+  renderLiveReadout()
+}
+
+/** The film transport is inert while the live scene owns the picture (its clock is monotonic). */
+function setFilmControls(enabled: boolean) {
+  for (const id of ['play', 'back', 'fwd', 'seek']) ($(id) as HTMLButtonElement | HTMLInputElement).disabled = !enabled
+}
+
+/** Readouts after the live loop has drawn the change (two animation frames). */
+const refreshSoon = () => requestAnimationFrame(() => requestAnimationFrame(renderLiveReadout))
+
+async function report(event: 'attempt' | 'healthy' | 'fallback', reason?: string): Promise<LiveHealth | null> {
+  if (!state?.active) return null
+  const res = await post('/api/player/live/report', { packageId: state.active, event, ...(reason ? { reason } : {}) }).catch(() => null)
+  return res?.ok ? ((await res.json()) as { health: LiveHealth }).health : null
+}
+
+function fallbackProblem(): string | null {
+  if (!manifest || !track) return 'the fallback film or its light track is not loaded'
+  if (!video.canPlayType('video/mp4; codecs="avc1.640028"') && !video.canPlayType('video/mp4')) return 'this browser cannot decode the fallback H.264 video'
+  return null
+}
+
+function newLivePlayer(lm: LiveManifest): LivePlayer {
+  const warm = Number(params.get('warmupMs'))
+  return new LivePlayer({
+    packageId: state!.active!,
+    manifest: lm,
+    canvas: liveCanvas,
+    fetchRuntime: (rel) => fetch(`/api/player/packages/${state!.active}/${rel.split('/').map(encodeURIComponent).join('/')}`),
+    sendLight: (cmd: LiveCommand) => pattern === 'off' && send(cmd),
+    onFailure: (cause, reason) => void liveFailed(cause, reason),
+    onUpdate: () => {
+      renderLiveReadout()
+      drawStage()
+      if (!healthyReported && live?.healthy) {
+        healthyReported = true
+        void report('healthy')
+      }
+    },
+    fallbackProblem,
+    ...(params.get('webgl') === 'off' ? { webglDisabled: 'WebGL is turned off for this test (?webgl=off)' } : {}),
+    ...(Number.isFinite(warm) && warm > 0 ? { warmupMs: warm } : {}),
+  })
+}
+
+async function beginLive(lm: LiveManifest) {
+  $('live-panel').hidden = kiosk
+  $('chip-live').hidden = kiosk
+  const health = state?.liveHealth
+  dispatch({ type: 'start', ...(health?.blocked ? { blocked: `live start did not complete ${health.attempts} times (last: ${health.lastReason ?? 'no report'}); Retry live to try again` } : {}) })
+  if (machine.phase === 'fallback') return enterFilm(0)
+  await tryLive(lm)
+}
+
+/** Preflight a fresh live player while the film (or poster) keeps the screen; switch only on success. */
+async function tryLive(lm: LiveManifest) {
+  await report('attempt')
+  live?.dispose()
+  live = newLivePlayer(lm)
+  live.slowMs = $<HTMLInputElement>('live-slow').checked ? 45 : 0
+  // Size the canvas for preflight at the display size without showing it yet.
+  liveCanvas.hidden = false
+  liveCanvas.style.visibility = 'hidden'
+  layoutStage()
+  const result = await live.preflight()
+  lastChecks = result.checks
+  liveCanvas.style.visibility = ''
+  if (!result.ok) {
+    liveCanvas.hidden = true
+    dispatch({ type: 'preflight-failed', reason: result.reason })
+    await report('fallback', result.reason)
+    live.dispose()
+    live = null
+    if (mode !== 'film' || video.paused) enterFilm(clock ? frame : 0)
+    return
+  }
+  dispatch({ type: 'preflight-ok' })
+  // The live scene takes the picture and the light together, continuing the film's frame.
+  const from = mode === 'film' && !video.paused ? frame : 0
+  mode = 'live'
+  setFilmControls(false)
+  video.pause()
+  video.hidden = true
+  lightEpoch = Math.max(lightEpoch, clock?.epoch ?? 0) + 1
+  healthyReported = false
+  live.start(lightEpoch, from)
+  warn(null)
+}
+
+async function liveFailed(cause: string, reason: string) {
+  if (!live || mode !== 'live') return
+  const fade = live.currentVariant() !== live.defaultVariant
+  dispatch({ type: 'failure', cause: cause as 'gpu', reason, fade })
+  // A different variant fades to a dim neutral first: no Blue accent may reach the Gold film.
+  if (fade) {
+    await live.fadeOut(400)
+    dispatch({ type: 'fade-done' })
+  }
+  const at = live.stop()
+  void report('fallback', reason)
+  enterFilm(at)
+  warn(`Live playback stopped (${reason}). The approved film continues; use Retry live after fixing the cause.`)
+}
+
+/** The approved film takes the picture and the light at authored frame `at`. */
+function enterFilm(at: number) {
+  mode = 'film'
+  setFilmControls(true)
+  liveCanvas.hidden = true
+  video.hidden = false
+  if (clock) {
+    clock.invalidate()
+    clock.epoch = Math.max(clock.epoch, lightEpoch + 1)
+    lightEpoch = clock.epoch
+  }
+  if (manifest) video.currentTime = (Math.max(0, at) + 0.5) / manifest.video.fps
+  void video.play().catch(() => undefined)
+  live?.dispose()
+  live = null
+  renderLiveReadout()
+}
+
+function renderLiveReadout() {
+  const out = $('live-readout')
+  const checks = $('live-checks')
+  checks.replaceChildren(
+    ...lastChecks.map((c) => {
+      const li = document.createElement('li')
+      li.textContent = `${c.ok ? '✓' : '✗'} ${c.name} · ${c.detail}`
+      li.className = c.ok ? '' : 'fail'
+      return li
+    }),
+  )
+  const cur = live?.current
+  const st = live?.stats
+  out.dataset.phase = machine.phase
+  out.dataset.mode = cur?.view.mode ?? 'idle'
+  out.dataset.variant = cur?.variant ?? (state?.live?.defaultVariant ?? '')
+  out.dataset.yaw = cur ? String(Math.round(cur.view.yawDeg * 10) / 10) : '0'
+  out.dataset.frame = String(mode === 'live' ? (cur?.frame ?? 0) : frame)
+  out.dataset.swaps = String(live?.input.swaps ?? 0)
+  out.dataset.p95 = String(st?.p95 ?? 0)
+  out.dataset.scale = String(st?.scale ?? 1)
+  out.textContent = cur && st
+    ? `frame ${cur.frame} · ${cur.view.mode} · ${cur.variant} · yaw ${cur.view.yawDeg.toFixed(1)}° · accent x ${cur.x.toFixed(2)} mix ${cur.mix.toFixed(3)}\nrender p50 ${st.p50} p95 ${st.p95} max ${st.maxMs.toFixed(1)} ms · scale ${st.scale} · missed ${st.missed} · ${st.backend}`
+    : mode === 'film' ? `film · frame ${frame}` : ''
+  const rows = live?.replay?.rows ?? []
+  const body = $('live-rows').querySelector('tbody')!
+  body.replaceChildren(
+    ...rows.map((r) => {
+      const tr = document.createElement('tr')
+      tr.dataset.row = JSON.stringify(r)
+      for (const v of [r.seq, r.tMs, r.state, r.variant, r.yawDeg.toFixed(1), r.changed ? '✓' : '', r.flare ? '✓' : '']) {
+        const td = document.createElement('td')
+        td.textContent = String(v)
+        tr.append(td)
+      }
+      return tr
+    }),
+  )
+  $('live-events').replaceChildren(
+    ...(live?.events ?? []).map((t) => {
+      const li = document.createElement('li')
+      li.textContent = t
+      return li
+    }),
+  )
+  const r = live?.replay
+  $<HTMLButtonElement>('live-step').disabled = !r || r.next >= r.trace.rows.length
+  $<HTMLButtonElement>('live-all').disabled = !r || r.next >= r.trace.rows.length
+  $<HTMLButtonElement>('live-endreplay').disabled = !r
+  $<HTMLButtonElement>('live-play').disabled = !traceRaw || mode !== 'live'
+}
+
+let traceRaw: unknown = null
 
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 video.addEventListener('error', () => {
@@ -150,7 +367,7 @@ video.addEventListener('error', () => {
   clearTimeout(retryTimer)
   retryTimer = setTimeout(() => {
     if (!manifest) return
-    video.src = `/api/player/packages/${manifest.packageId}/files/video.mp4?retry=${Date.now()}`
+    video.src = `/api/player/packages/${state?.active}/files/video.mp4?retry=${Date.now()}`
     void video.play().catch(() => undefined)
   }, 3000)
 })
@@ -270,13 +487,14 @@ function sendSettings() {
 }
 
 function sendFrame(force: boolean) {
-  if (!clock || !track || pattern !== 'off') return
+  if (mode === 'live' || !clock || !track || pattern !== 'off') return
   if (!force && playState !== 'playing') return
   send({ type: 'frame', epoch: clock.epoch, seq: ++seq, frame, state: playState === 'stopped' ? 'paused' : playState })
 }
 
 function logicalFrame(): Uint8Array | null {
   if (pattern !== 'off') return testPattern(pattern, layout, patternStep)
+  if (mode === 'live') return live?.logicalLight() ?? null
   if (!track || !manifest) return null
   const stride = manifest.lighting.zonesPerFrame * 3
   return track.subarray(frame * stride, (frame + 1) * stride)
@@ -294,7 +512,10 @@ setInterval(() => {
 let screen: Rect = { x: 0, y: 0, w: 0, h: 0 }
 
 function layoutStage() {
-  if (kiosk) return
+  if (kiosk) {
+    live?.resize()
+    return
+  }
   const stage = $('stage')
   const dpr = window.devicePixelRatio || 1
   wall.width = Math.round(stage.clientWidth * dpr)
@@ -308,6 +529,8 @@ function layoutStage() {
   }
   screen = { x: (stage.clientWidth - w) / 2, y: (stage.clientHeight - h) / 2, w, h }
   Object.assign(video.style, { left: `${screen.x}px`, top: `${screen.y}px`, width: `${w}px`, height: `${h}px` })
+  Object.assign(liveCanvas.style, { left: `${screen.x}px`, top: `${screen.y}px`, width: `${w}px`, height: `${h}px` })
+  live?.resize()
   drawStage()
 }
 
@@ -413,9 +636,10 @@ function renderStatus(s: DeviceStatus) {
 
 // ---------------------------------------------------------------- controls
 
-$('play').addEventListener('click', () => (video.paused ? void video.play() : video.pause()))
+// Transport controls drive the film only; the live scene keeps its own monotonic clock.
+$('play').addEventListener('click', () => mode === 'film' && (video.paused ? void video.play() : video.pause()))
 const stepBy = (d: number) => {
-  if (!manifest) return
+  if (!manifest || mode !== 'film') return
   video.pause()
   const n = manifest.video.frameCount
   const next = manifest.video.loop ? (((frame + d) % n) + n) % n : Math.max(0, Math.min(n - 1, frame + d))
@@ -424,7 +648,7 @@ const stepBy = (d: number) => {
 $('back').addEventListener('click', () => stepBy(-1))
 $('fwd').addEventListener('click', () => stepBy(1))
 $<HTMLInputElement>('seek').addEventListener('input', (e) => {
-  if (!manifest) return
+  if (!manifest || mode !== 'film') return
   video.currentTime = (Number((e.target as HTMLInputElement).value) + 0.5) / manifest.video.fps
 })
 $('activate').addEventListener('click', async () => {
@@ -506,13 +730,79 @@ window.addEventListener('keydown', (e) => {
   }
   if (kiosk) return
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
-  if (e.key === ' ') {
+  if (e.key === ' ' && mode === 'film') {
     e.preventDefault()
     if (video.paused) void video.play()
     else video.pause()
   }
 })
 window.addEventListener('resize', layoutStage)
+
+// ---------------------------------------------------------------- live operator controls
+const liveLoadTrace = async (file: File) => {
+  try {
+    traceRaw = JSON.parse(await file.text())
+  } catch {
+    warn('The trace is not JSON.')
+    return
+  }
+  const error = live?.loadTrace(traceRaw, file.name) ?? 'Live playback is not running'
+  if (error) warn(error)
+  renderLiveReadout()
+}
+$<HTMLInputElement>('live-trace').addEventListener('change', (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (f) void liveLoadTrace(f)
+})
+$('live-step').addEventListener('click', () => {
+  live?.replayStep()
+  refreshSoon()
+})
+$('live-all').addEventListener('click', () => {
+  live?.replayAll()
+  refreshSoon()
+})
+$('live-endreplay').addEventListener('click', () => {
+  live?.endReplay()
+  refreshSoon()
+})
+$('live-play').addEventListener('click', () => {
+  const error = traceRaw ? live?.playTrace(traceRaw) : 'Load a trace first'
+  if (error) warn(error)
+  renderLiveReadout()
+})
+$('live-reset').addEventListener('click', () => {
+  live?.resetInput()
+  refreshSoon()
+})
+$('live-retry').addEventListener('click', async () => {
+  if (machine.phase !== 'fallback' || !state?.live) return
+  await post('/api/player/live/retry', {})
+  dispatch({ type: 'retry' })
+  await tryLive(state.live)
+})
+$('live-lose-gpu').addEventListener('click', () => {
+  if (!live?.loseContext()) warn('No WebGL context to lose (no 3D in this scene, or not live).')
+})
+$<HTMLInputElement>('live-slow').addEventListener('change', (e) => {
+  if (live) live.slowMs = (e.target as HTMLInputElement).checked ? 45 : 0
+})
+const injectAssets = () => void post('/api/player/inject-assets', { delayMs: Number($<HTMLSelectElement>('live-asset-delay').value), fail: $<HTMLInputElement>('live-asset-fail').checked })
+$('live-asset-delay').addEventListener('change', injectAssets)
+$('live-asset-fail').addEventListener('change', injectAssets)
+
+// Read-only probes for automated checks and the performance sample (no control over output).
+;(window as unknown as { __livePlayer: unknown }).__livePlayer = {
+  phase: () => machine.phase,
+  reason: () => machine.reason,
+  mode: () => mode,
+  stats: () => (live ? { ...live.stats } : null),
+  current: () => (live?.current ? { frame: live.current.frame, variant: live.current.variant, mode: live.current.view.mode, yaw: live.current.view.yawDeg, x: live.current.x, mix: live.current.mix } : null),
+  perf: () => live?.perfSummary() ?? null,
+  probe: (w: number, h: number) => live?.probe(w, h) ?? '',
+  probePixels: (w: number, h: number) => Array.from(live?.probePixels(w, h) ?? []),
+  epoch: () => lightEpoch,
+}
 
 void (async () => {
   try {

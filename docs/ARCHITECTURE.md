@@ -124,6 +124,14 @@ The Studio service runs each build in a short-lived worker process (`src/build/w
 - **`src/render3d/three-models.ts`**: the Three.js `ModelSource` (D38), lazily imported by `src/studio/models.ts` and by the capture page. **`src/server/models.ts`**: the GLB intake check (D39); `POST /api/projects/:id/assets` detects GLB by magic bytes.
 - **Evaluator additions**: `ViewerInput` gains the optional `y`, `yawDeg`, `near`, `single`, `flare` and `flarePhase`. A v1 project keeps the exact T11 response, while a v2 project uses its rules (backdrop −0.025·u, near dust +0.05·u, and a wall accent of at most peakLedMix·proximity toward the viewer's side, off for groups). The capture page never passes a viewer.
 
+### Live edition and live player (M7)
+
+- **Contract** (`src/core/live.ts`, pure): the envelope schema, `checkLiveManifest`, the runtime document schemas, `liveDocuments` and `checkLiveRuntime` (D41). **Build** (`src/build/live.ts`): `buildLiveEdition` runs `buildPackage`, then assembles and verifies the envelope in staging and publishes it to `workspace/live/`. The build worker takes `edition: 'live'`. **Verify** (`src/build/verify-live.ts`).
+- **Studio:** Export offers *Standard film* or *Film + live edition* and lists verified live editions. The routes are `POST /api/projects/:id/builds { edition }`, `GET /api/projects/:id/live` and `GET /api/live/:id`.
+- **Player store:** installs either edition by its contents, and `filePath` maps a live edition's film files to `fallback/`. `runtimePath` serves only listed runtime members, through `GET /api/player/packages/:id/runtime/*`. `live-health.json` counts unfinished live starts (`POST /api/player/live/report`, `POST /api/player/live/retry`). `POST /api/player/inject-assets` delays or fails runtime asset requests (operator test).
+- **Player page:** `src/player/live.ts` (`LivePlayer`: preflight, monotonic authored clock, reducer, render loop, light commands, operator trace replay, test hooks) and `src/player/live-state.ts` (`liveTransition`, `RenderBudget`). They are driven by `src/player/main.ts`, whose ordinary v1 path is the fallback. The shared glue between the reducer and the evaluator is in `src/core/viewer.ts` (`viewerFromView`, `replayRow`, `isInputStale`), used by the Studio simulator too. Three.js is still imported only by `src/render3d/`, lazily.
+- **Device path:** `DeviceHub` gains `setLive`, the `live` v1 command and `tick` (expiry dim); `src/lighting/accent.ts` holds `zoneColumns`, `accentMix` and `applyAccent`, shared with the evaluator's wall preview (D43).
+
 ## File safety and failure recovery
 
 - Keep trusted examples read-only. Use a configurable, app-owned local working directory for campaigns, staging, package revisions, profiles and logs. Keep it out of version control and outside the static web root. Avoid absolute source paths in portable files.
@@ -148,6 +156,7 @@ A build cache may reuse validated media only when all visual inputs match. Inclu
 | M3 | `bun run build-ad ./examples/aurel --lighting hybrid` and `bun run inspect-ad <package-directory>` |
 | M4 | `bun run play-ad <package-directory> --simulate` using the locally built application |
 | M5 | `bun run test:transport` with a local receiver only |
+| M7 | `bun run build-ad <source> --edition live`, `bun run inspect-ad <live-edition-directory>`, `bun run play-ad <live-edition-directory> --simulate`, `bun run perf-live <live-edition-directory> --minutes 10` |
 
 The bracketed path is a placeholder. Replace it in the actual README with a real exported example. Make `check` noninteractive and add fast tests as features land. Keep full-resolution, physical and long-duration checks explicit. A missing optional tool should disable only the affected capability. Log tool versions and actionable remedies. Never silently report a missing capability as verified.
 

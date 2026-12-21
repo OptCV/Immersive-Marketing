@@ -110,6 +110,18 @@ export class ThreeModelSource implements ModelSource {
     return this.failure
   }
 
+  /** The GPU's MAX_TEXTURE_SIZE (0 without WebGL), for the live player's capability preflight. */
+  get maxTextureSize(): number {
+    return this.renderer?.capabilities.maxTextureSize ?? 0
+  }
+
+  /** Operator test only: lose the WebGL context exactly as a GPU reset would (WEBGL_lose_context). */
+  loseContextForTest(): boolean {
+    if (!this.renderer) return false
+    this.renderer.forceContextLoss()
+    return true
+  }
+
   get(model: ModelRef, pixelW: number, pixelH: number): ReturnType<ModelSource['get']> {
     if (this.failure || !this.renderer) return { state: 'unavailable', reason: this.failure ?? 'WebGL is not available' }
     const entry = this.models.get(model.path)

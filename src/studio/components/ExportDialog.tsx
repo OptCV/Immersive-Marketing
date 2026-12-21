@@ -2,7 +2,7 @@
 // and cancel, then review the actual exported files (clean video, poster,
 // approval sheet) and where they are. Earlier builds stay listed and immutable.
 import { useEffect, useRef, useState } from 'react'
-import { cancelJob, getPackage, listBuilds, startBuild, waitForJob, type BuildSummary, type JobState, type PackageInfo } from '../api.ts'
+import { cancelJob, getLive, getPackage, listBuilds, listLive, startBuild, waitForJob, type BuildSummary, type JobState, type LiveInfo, type LiveSummary, type PackageInfo } from '../api.ts'
 import { store, useStudio } from '../store.ts'
 
 const MODES = [
@@ -22,6 +22,9 @@ export function ExportDialog() {
   const kind = useStudio((s) => s.base?.campaign.kind)
   const [mode, setMode] = useState<string>('hybrid')
   const [quality, setQuality] = useState<string>('final')
+  const [edition, setEdition] = useState<'standard' | 'live'>('standard')
+  const [editions, setEditions] = useState<LiveSummary[]>([])
+  const [liveInfo, setLiveInfo] = useState<Record<string, LiveInfo>>({})
   const [job, setJob] = useState<JobState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [builds, setBuilds] = useState<BuildSummary[]>([])
@@ -33,6 +36,10 @@ export function ExportDialog() {
     if (!sourceId) return
     const list = await listBuilds(sourceId).catch(() => ({ builds: [] }))
     setBuilds(list.builds)
+    const lives = await listLive(sourceId).catch(() => ({ editions: [] as LiveSummary[] }))
+    setEditions(lives.editions)
+    const first = lives.editions[0]
+    if (first) void getLive(first.packageId).then((info) => setLiveInfo((m) => ({ ...m, [first.packageId]: info }))).catch(() => undefined)
     const pick = select ?? selected ?? list.builds[0]?.packageId ?? null
     setSelected(pick)
   }
@@ -60,7 +67,7 @@ export function ExportDialog() {
   const start = async () => {
     setError(null)
     try {
-      const started = await startBuild(source, { lighting: mode, quality })
+      const started = await startBuild(source, { lighting: mode, quality, edition: kind === 'flattened' ? 'standard' : edition })
       setJob(started)
       poll.current?.abort()
       poll.current = new AbortController()
@@ -117,6 +124,22 @@ export function ExportDialog() {
                 ))}
               </fieldset>
               <fieldset>
+                <legend>Edition</legend>
+                <label className="radio">
+                  <input type="radio" name="edition" value="standard" checked={edition === 'standard'} onChange={() => setEdition('standard')} disabled={running} />
+                  <span>
+                    <strong>Standard film</strong> <span className="muted">v1 package for every player: video, light track, poster.</span>
+                  </span>
+                </label>
+                <label className="radio">
+                  <input type="radio" name="edition" value="live" checked={edition === 'live'} onChange={() => setEdition('live')} disabled={running || kind === 'flattened'} />
+                  <span>
+                    <strong>Film + live edition</strong>{' '}
+                    <span className="muted">{kind === 'flattened' ? 'Not available for a flattened video.' : 'Also a live scene for the live player, with this film inside as its fallback.'}</span>
+                  </span>
+                </label>
+              </fieldset>
+              <fieldset>
                 <legend>Quality</legend>
                 <label className="radio">
                   <input type="radio" name="quality" value="final" checked={quality === 'final'} onChange={() => setQuality('final')} disabled={running} />
@@ -147,7 +170,7 @@ export function ExportDialog() {
               <div className={`job job-${job.status}`} role="status" aria-live="polite" data-testid="export-job">
                 <progress max={1} value={job.fraction} aria-label="Export progress" />
                 <span>
-                  {job.status === 'running' ? `${Math.round(job.fraction * 100)}% · ${job.phase} · ${job.message}` : job.status === 'succeeded' ? `Exported ${String(job.result?.packageId)}${job.result?.videoReused ? ' (video reused: no visual change)' : ''}` : job.message}
+                  {job.status === 'running' ? `${Math.round(job.fraction * 100)}% · ${job.phase} · ${job.message}` : job.status === 'succeeded' ? `Exported ${String(job.result?.packageId)}${job.result?.videoReused ? ' (video reused: no visual change)' : ''}${job.result?.live ? ` · live edition ${String((job.result.live as { packageId: string }).packageId)}` : ''}` : job.message}
                 </span>
                 {job.error?.detail && <pre className="error">{job.error.detail}</pre>}
               </div>
@@ -206,6 +229,36 @@ export function ExportDialog() {
               </div>
             )}
           </section>
+
+          {editions.length > 0 && (
+            <section aria-labelledby="live-head" data-testid="live-editions">
+              <h3 id="live-head">Live editions for this source</h3>
+              <ul className="files">
+                {editions.map((e) => {
+                  const info = liveInfo[e.packageId]
+                  return (
+                    <li key={e.packageId} data-live={e.packageId}>
+                      <span className="mono">{e.packageId}</span> · r{e.sourceRevision} · {e.variants.map((v) => (v.key === e.defaultVariant ? `${v.name} (default)` : v.name)).join(', ')} · {fmtBytes(e.bytes)} · {e.files} files · fallback <span className="mono">{e.fallbackPackageId}</span>
+                      {info ? (
+                        <>
+                          {' '}
+                          · <span className={info.ok ? 'ok-note' : 'error'}>{info.ok ? 'verified' : `failed: ${info.errors[0]}`}</span>{' '}
+                          <button type="button" className="text-button" onClick={() => void navigator.clipboard?.writeText(info.location)}>
+                            Copy path
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="text-button" onClick={() => void getLive(e.packageId).then((i) => setLiveInfo((m) => ({ ...m, [e.packageId]: i })))}>
+                          Verify
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+              <p className="muted small">Give old players the standard package folder only; the live player installs the live edition folder.</p>
+            </section>
+          )}
         </div>
       </div>
     </div>

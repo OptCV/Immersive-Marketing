@@ -30,7 +30,7 @@ export type BuildSource = {
   revision: number
 }
 
-export type BuildPhase = 'preflight' | 'capture' | 'verify-video' | 'ambient' | 'lighting' | 'poster' | 'proofs' | 'publish'
+export type BuildPhase = 'preflight' | 'capture' | 'verify-video' | 'ambient' | 'lighting' | 'poster' | 'proofs' | 'publish' | 'live'
 
 export type BuildProgress = { phase: BuildPhase; fraction: number; message: string }
 
@@ -45,6 +45,8 @@ export type BuildOptions = {
   onProgress?: (p: BuildProgress) => void
   /** Staging folder name under workspace/staging (lets a supervisor clean up after a killed worker). */
   stagingName?: string
+  /** 'live' also publishes a live edition around the film (src/build/live.ts, D41). Default 'standard'. */
+  edition?: 'standard' | 'live'
 }
 
 export type BuildResult = {
@@ -56,6 +58,8 @@ export type BuildResult = {
   videoKey: string
   warnings: string[]
   seconds: number
+  /** Present when a live edition was published around this film. */
+  live?: { packageId: string; dir: string; bytes: number; files: number; variants: string[]; trackSources: Record<string, string>; seconds: number }
 }
 
 /** Frames shown on the approval sheet: the reference moments 0, 120, 180, 255, 359 scaled to the duration. */
@@ -76,6 +80,7 @@ const WEIGHTS: Record<BuildPhase, [number, number]> = {
   poster: [0.88, 0.9],
   proofs: [0.9, 0.97],
   publish: [0.97, 1],
+  live: [0, 1],
 }
 
 function stamp(): string {

@@ -1,11 +1,13 @@
 // Player installation store (display computer). Layout under the player root:
 //
-//   packages/<package-id>/   installed copies (manifest.json, video.mp4, lighting.rgb, poster.webp)
+//   packages/<package-id>/   installed copies: a v1 package (manifest.json, video.mp4, lighting.rgb,
+//                            poster.webp) or a live edition (live-manifest.json, runtime/, fallback/)
 //   active.json              { active, history[], updatedAt } — replaced atomically
 //   profiles/<id>.json       local installation profiles (never part of a package)
 //   device.json              selected profile, kept apart from the package pointer so a
 //                            damaged pointer can never change the brightness cap in use
 //   output.json              operator-configured physical destination (DDP); never in a package
+//   live-health.json         unfinished live starts per edition (restart-loop guard, D42)
 //   staging/                 in-progress installs (ours; cleaned at start)
 //
 // No campaign sources, FFmpeg or internet are needed. Every candidate is
@@ -18,6 +20,8 @@ import { join } from 'node:path'
 import { checkManifest, type Manifest } from '../core/package.ts'
 import { loadProfile, type InstallationProfile } from '../core/profile.ts'
 import { verifyPackage, type PackageReport } from '../build/verify.ts'
+import { verifyLivePackage } from '../build/verify-live.ts'
+import { LIVE_MANIFEST, type LiveManifest } from '../core/live.ts'
 import { checkDestination, type Destination } from '../devices/ddp.ts'
 
 const ID = /^[a-z0-9][a-z0-9-]{0,127}$/
@@ -36,6 +40,14 @@ type Pointer = { active: string | null; history: string[]; profile: string | nul
 
 export type Recovery = { active: string | null; notes: string[] }
 
+export type Edition = 'standard' | 'live'
+/** v1 report; for a live edition `manifest` is its fallback's v1 manifest and `live` the envelope. */
+export type StoreReport = PackageReport & { edition: Edition; live?: LiveManifest }
+
+/** Unfinished live starts before the player opens the film directly (an operator retry clears it). */
+export const LIVE_START_LIMIT = 3
+export type LiveHealth = { attempts: number; lastReason: string | null; updatedAt: string }
+
 export class PlayerStore {
   private pointer: Pointer = { active: null, history: [], profile: null, updatedAt: '' }
   private ffprobe: string | undefined
@@ -51,9 +63,15 @@ export class PlayerStore {
     return join(this.root, 'packages', id)
   }
 
-  async verify(id: string): Promise<PackageReport> {
-    if (!ID.test(id)) return { ok: false, errors: [`invalid package id ${id}`], checks: [] }
-    return verifyPackage(this.dir(id), this.ffprobe ? { ffprobe: this.ffprobe, countFrames: false } : {})
+  editionOf(id: string): Edition {
+    return ID.test(id) && existsSync(join(this.dir(id), LIVE_MANIFEST)) ? 'live' : 'standard'
+  }
+
+  private liveCache = new Map<string, LiveManifest>()
+
+  async verify(id: string): Promise<StoreReport> {
+    if (!ID.test(id)) return { ok: false, errors: [`invalid package id ${id}`], checks: [], edition: 'standard' }
+    return verifyDir(this.dir(id), this.ffprobe ? { ffprobe: this.ffprobe, countFrames: false } : {}, this.liveCache)
   }
 
   /** Prepare folders, clean our staging, and recover the last valid active package. */
@@ -100,11 +118,11 @@ export class PlayerStore {
     return this.pointer.active
   }
 
-  /** Copy a package directory into the store after verifying it (source and copy). */
+  /** Copy a package directory (v1 or live edition) into the store after verifying it (source and copy). */
   async install(sourceDir: string): Promise<string> {
-    const report = await verifyPackage(sourceDir, this.ffprobe ? { ffprobe: this.ffprobe, countFrames: true } : {})
-    if (!report.ok || !report.manifest) throw new PlayerError(422, 'The package failed verification and was not installed', report.errors)
-    const id = report.manifest.packageId
+    const report = await verifyDir(sourceDir, this.ffprobe ? { ffprobe: this.ffprobe, countFrames: true } : {})
+    if (!report.ok || !report.manifest) throw new PlayerError(422, `The ${report.edition === 'live' ? 'live edition' : 'package'} failed verification and was not installed`, report.errors)
+    const id = report.live?.packageId ?? report.manifest.packageId
     if (existsSync(this.dir(id))) {
       const existing = await this.verify(id)
       if (existing.ok) return id // already installed (packages are immutable)
@@ -113,7 +131,7 @@ export class PlayerStore {
     const staged = join(this.root, 'staging', `${id}-${randomBytes(3).toString('hex')}`)
     try {
       await cp(sourceDir, staged, { recursive: true })
-      const copy = await verifyPackage(staged)
+      const copy = await verifyDir(staged, {})
       if (!copy.ok) throw new PlayerError(422, 'The copied package failed verification', copy.errors)
       await rename(staged, this.dir(id))
     } finally {
@@ -126,19 +144,25 @@ export class PlayerStore {
   async activate(id: string): Promise<Manifest> {
     const report = await this.verify(id)
     if (!report.ok || !report.manifest) throw new PlayerError(422, `Package ${id} failed verification; the current package stays active`, report.errors)
+    if (report.edition === 'live') await this.setLiveHealth(id, null)
     const history = [this.pointer.active, ...this.pointer.history].filter((h): h is string => !!h && h !== id).slice(0, 10)
     await this.writePointer({ ...this.pointer, active: id, history })
     return report.manifest
   }
 
-  async list(): Promise<{ packageId: string; title: string; sourceRevision: number; mode: string; builtAt: string; active: boolean }[]> {
+  async list(): Promise<{ packageId: string; title: string; sourceRevision: number; mode: string; builtAt: string; active: boolean; edition: Edition }[]> {
     const out = []
     for (const name of (await readdir(join(this.root, 'packages')).catch(() => [] as string[])).filter((n) => ID.test(n))) {
       try {
+        if (this.editionOf(name) === 'live') {
+          const lm = await this.liveManifest(name)
+          if (lm) out.push({ packageId: lm.packageId, title: lm.title, sourceRevision: lm.sourceRevision, mode: `live · ${lm.lighting.mode}`, builtAt: lm.builtAt, active: lm.packageId === this.pointer.active, edition: 'live' as const })
+          continue
+        }
         const check = checkManifest(JSON.parse(await readFile(join(this.dir(name), 'manifest.json'), 'utf8')))
         if (!check.ok) continue
         const m = check.manifest
-        out.push({ packageId: m.packageId, title: m.title, sourceRevision: m.sourceRevision, mode: m.lighting.mode, builtAt: m.builtAt, active: m.packageId === this.pointer.active })
+        out.push({ packageId: m.packageId, title: m.title, sourceRevision: m.sourceRevision, mode: m.lighting.mode, builtAt: m.builtAt, active: m.packageId === this.pointer.active, edition: 'standard' as const })
       } catch {
         // Unreadable folders are not offered.
       }
@@ -146,18 +170,67 @@ export class PlayerStore {
     return out.sort((a, b) => b.builtAt.localeCompare(a.builtAt))
   }
 
+  /** The v1 manifest that plays: the package's own, or a live edition's fallback. */
   async manifest(id: string): Promise<Manifest | null> {
     try {
-      const check = checkManifest(JSON.parse(await readFile(join(this.dir(id), 'manifest.json'), 'utf8')))
+      const base = this.editionOf(id) === 'live' ? join(this.dir(id), 'fallback') : this.dir(id)
+      const check = checkManifest(JSON.parse(await readFile(join(base, 'manifest.json'), 'utf8')))
       return check.ok ? check.manifest : null
     } catch {
       return null
     }
   }
 
+  /** A live edition's envelope (verified at install, activation or start; cached per id). */
+  async liveManifest(id: string): Promise<LiveManifest | null> {
+    if (this.editionOf(id) !== 'live') return null
+    const cached = this.liveCache.get(id)
+    if (cached) return cached
+    const report = await this.verify(id)
+    return report.ok && report.live ? report.live : null
+  }
+
+  /** Film files. For a live edition these are its fallback's members. */
   filePath(id: string, file: string): string | null {
     if (!ID.test(id) || !['video.mp4', 'lighting.rgb', 'poster.webp', 'manifest.json'].includes(file)) return null
-    return join(this.dir(id), file)
+    return this.editionOf(id) === 'live' ? join(this.dir(id), 'fallback', file) : join(this.dir(id), file)
+  }
+
+  /** A runtime member of a verified live edition; only paths its manifest lists. */
+  async runtimePath(id: string, rel: string): Promise<string | null> {
+    const m = await this.liveManifest(id)
+    const f = m?.files.find((x) => x.path === rel && x.path.startsWith('runtime/'))
+    return f ? join(this.dir(id), ...f.path.split('/')) : null
+  }
+
+  // ---------------------------------------------------------------- live start health (restart-loop guard)
+
+  async liveHealth(id: string): Promise<LiveHealth> {
+    try {
+      const all = JSON.parse(await readFile(join(this.root, 'live-health.json'), 'utf8')) as Record<string, LiveHealth>
+      const h = all[id]
+      if (h && Number.isInteger(h.attempts) && h.attempts >= 0) return h
+    } catch {
+      // none yet, or damaged: start clean
+    }
+    return { attempts: 0, lastReason: null, updatedAt: '' }
+  }
+
+  /** Record a live start attempt (+1), a failure reason, or a healthy run / operator retry (null clears). */
+  async setLiveHealth(id: string, change: { attempt?: true; reason?: string } | null): Promise<LiveHealth> {
+    let all: Record<string, LiveHealth> = {}
+    try {
+      all = JSON.parse(await readFile(join(this.root, 'live-health.json'), 'utf8')) as Record<string, LiveHealth>
+    } catch {
+      all = {}
+    }
+    const prev = all[id] ?? { attempts: 0, lastReason: null, updatedAt: '' }
+    const next: LiveHealth = change === null ? { attempts: 0, lastReason: null, updatedAt: new Date().toISOString() } : { attempts: prev.attempts + (change.attempt ? 1 : 0), lastReason: change.reason ?? prev.lastReason, updatedAt: new Date().toISOString() }
+    all = Object.fromEntries(Object.entries({ ...all, [id]: next }).filter(([k]) => ID.test(k)).slice(-20))
+    const tmp = join(this.root, `live-health.json.${randomBytes(4).toString('hex')}.tmp`)
+    await writeFile(tmp, `${JSON.stringify(all, null, 2)}\n`, { flush: true })
+    await rename(tmp, join(this.root, 'live-health.json'))
+    return next
   }
 
   // ---------------------------------------------------------------- profiles
@@ -217,4 +290,23 @@ export class PlayerStore {
     await rename(tmp, join(this.root, 'output.json'))
     return r.destination
   }
+}
+
+/** Verify a v1 package or a live edition, by what the folder contains. */
+async function verifyDir(dir: string, opts: { ffprobe?: string; countFrames?: boolean }, cache?: Map<string, LiveManifest>): Promise<StoreReport> {
+  if (existsSync(join(dir, LIVE_MANIFEST))) {
+    const r = await verifyLivePackage(dir, opts)
+    let manifest: Manifest | undefined
+    if (r.ok) {
+      try {
+        const check = checkManifest(JSON.parse(await readFile(join(dir, 'fallback', 'manifest.json'), 'utf8')))
+        if (check.ok) manifest = check.manifest
+      } catch {
+        // reported below
+      }
+    }
+    if (r.ok && r.manifest) cache?.set(r.manifest.packageId, r.manifest)
+    return { ok: r.ok && !!manifest, errors: r.errors, checks: r.checks, edition: 'live', ...(manifest ? { manifest } : {}), ...(r.manifest ? { live: r.manifest } : {}) }
+  }
+  return { ...(await verifyPackage(dir, opts)), edition: 'standard' }
 }

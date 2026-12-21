@@ -429,7 +429,7 @@ export type BuildSummary = { packageId: string; sourceRevision: number; mode: st
 export type PackageInfo = { ok: boolean; errors: string[]; checks: string[]; location: string; proofLocation: string; manifest?: { packageId: string; sourceRevision: number; lighting: { mode: string; edges: number[] }; video: { frameCount: number; width: number; height: number }; poster: { frame: number }; files: { path: string; bytes: number; sha256: string }[] } }
 
 /** Start a build of the saved revision (workspace project) or of the reference. */
-export async function startBuild(source: { kind: 'reference' | 'project'; id: string }, opts: { lighting: string; quality: string }): Promise<JobState> {
+export async function startBuild(source: { kind: 'reference' | 'project'; id: string }, opts: { lighting: string; quality: string; edition?: 'standard' | 'live' }): Promise<JobState> {
   const path = source.kind === 'reference' ? `/api/reference/${encodeURIComponent(source.id)}/builds` : `/api/projects/${encodeURIComponent(source.id)}/builds`
   const body = await call<{ job: JobState }>(path, jsonInit('POST', opts))
   return body.job
@@ -439,6 +439,11 @@ export const getJob = (id: string) => call<JobState>(`/api/jobs/${encodeURICompo
 export const cancelJob = (id: string) => call<JobState>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
 export const listBuilds = (sourceId: string) => call<{ builds: BuildSummary[] }>(`/api/projects/${encodeURIComponent(sourceId)}/builds`)
 export const getPackage = (packageId: string) => call<PackageInfo>(`/api/packages/${encodeURIComponent(packageId)}`)
+
+export type LiveSummary = { packageId: string; sourceRevision: number; builtAt: string; fallbackPackageId: string; variants: { key: string; name: string }[]; defaultVariant: string; bytes: number; files: number }
+export type LiveInfo = { ok: boolean; errors: string[]; checks: string[]; location: string }
+export const listLive = (sourceId: string) => call<{ editions: LiveSummary[] }>(`/api/projects/${encodeURIComponent(sourceId)}/live`)
+export const getLive = (packageId: string) => call<LiveInfo>(`/api/live/${encodeURIComponent(packageId)}`)
 
 /** Poll a job until it ends. */
 export async function waitForJob(id: string, onUpdate: (job: JobState) => void, signal?: AbortSignal): Promise<JobState> {

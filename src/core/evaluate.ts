@@ -2,6 +2,7 @@
 // normalized viewer values (plus temporary inspection overrides that never
 // touch the source). Output: canvas-space drawing instructions and lighting
 // intent. No React, DOM, Bun, filesystem or hardware access.
+import { accentMix, applyAccent, zoneColumns } from '../lighting/accent.ts'
 import { evaluateCinematicFrame } from '../lighting/cues.ts'
 import { linearToByte, srgbToLinear } from '../lighting/color.ts'
 import type { EdgeLayout } from '../lighting/layout.ts'
@@ -358,29 +359,8 @@ function trailPath(subject: SubjectGeometry, edge: EdgeName, width: number, heig
   return points
 }
 
-/** Horizontal position (0 = audience left, 1 = right) of each logical zone, clockwise from the upper left. */
-export function zoneColumns(layout: EdgeLayout): number[] {
-  const [top, right, bottom, left] = layout
-  const out: number[] = []
-  for (let i = 0; i < top; i++) out.push((i + 0.5) / top)
-  for (let i = 0; i < right; i++) out.push(1)
-  for (let i = 0; i < bottom; i++) out.push(1 - (i + 0.5) / bottom)
-  for (let i = 0; i < left; i++) out.push(0)
-  return out
-}
-
-/** Blend zones toward `color` in linear light, weighted by closeness to the viewer's side. */
-function applyWallAccent(rgb: Uint8Array, layout: EdgeLayout, x: number, mix: number, color: string): void {
-  const target = [1, 3, 5].map((i) => srgbToLinear(parseInt(color.slice(i, i + 2), 16)))
-  zoneColumns(layout).forEach((col, z) => {
-    const w = mix * Math.max(0, 1 - Math.abs(col - x) / 0.5)
-    if (w <= 0) return
-    for (let c = 0; c < 3; c++) {
-      const i = z * 3 + c
-      rgb[i] = linearToByte(srgbToLinear(rgb[i]!) * (1 - w) + target[c]! * w)
-    }
-  })
-}
+// zoneColumns and the accent blend live in lighting/accent.ts, shared with the player's device hub (T18).
+export { zoneColumns }
 
 export function evaluateScene(
   project: ValidatedProject,
@@ -632,8 +612,8 @@ export function evaluateScene(
   if (rules) {
     // Interactive campaign: a restrained accent toward the viewer's side in the variant's
     // light colour, at most peakLedMix × proximity, only for one active visitor (D37).
-    const mix = viewer.present && viewer.single ? rules.peakLedMix * clamp01(viewer.proximity) : 0
-    if (mix > 0) applyWallAccent(rgb, project.lighting.layout, clamp01(viewer.x), mix, paletteColor(project, 'light', '#FFC276'))
+    const mix = accentMix(viewer, rules.peakLedMix)
+    if (mix > 0) applyAccent(rgb, project.lighting.layout, clamp01(viewer.x), mix, paletteColor(project, 'light', '#FFC276'))
   } else if (viewer.present && viewer.proximity > 0) {
     // T11 (v1): a nearer viewer gets gently more wall light (bounded; device caps still apply later).
     const gain = 1 + VIEWER_RESPONSE.light * Math.min(1, Math.max(0, viewer.proximity))

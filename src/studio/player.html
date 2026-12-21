@@ -15,6 +15,7 @@
         <span class="chip" id="chip-video" role="status">Video</span>
         <span class="chip" id="chip-light" role="status">Light</span>
         <span class="chip" id="chip-output" role="status">Output</span>
+        <span class="chip" id="chip-live" role="status" hidden>Live</span>
         <span class="spacer"></span>
         <span class="muted small">Package review · simulation</span>
         <button type="button" id="kiosk">Kiosk</button>
@@ -23,6 +24,7 @@
         <section id="stage" aria-label="Simulated wall and display">
           <canvas id="wall" aria-hidden="true"></canvas>
           <video id="video" muted playsinline preload="auto" aria-label="Advertisement"></video>
+          <canvas id="live" hidden aria-label="Advertisement (live edition)"></canvas>
           <p id="empty" hidden>No active package. Install one with <code>bun run play-ad &lt;package-directory&gt; --simulate</code>.</p>
         </section>
         <aside id="panel" aria-label="Operator controls">
@@ -35,6 +37,38 @@
               <output id="clock" aria-label="Frame">frame 0</output>
             </div>
             <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek" />
+          </section>
+          <section aria-labelledby="h-live" id="live-panel" hidden>
+            <h2 id="h-live">Live edition</h2>
+            <p id="live-status" class="small" role="status" data-phase="idle">Not started</p>
+            <ul id="live-checks" class="checks small"></ul>
+            <div class="row">
+              <button type="button" id="live-retry" disabled>Retry live</button>
+              <button type="button" id="live-reset">Reset input</button>
+            </div>
+            <output id="live-readout" class="small mono" data-testid="live-readout"></output>
+            <h3 class="sub">Operator test input</h3>
+            <div class="row">
+              <label class="file">Load viewer trace <input type="file" id="live-trace" accept="application/json,.json" aria-label="Load viewer trace" /></label>
+            </div>
+            <div class="row">
+              <button type="button" id="live-step" disabled>Step</button>
+              <button type="button" id="live-all" disabled>Run all</button>
+              <button type="button" id="live-play" disabled>Play in real time</button>
+              <button type="button" id="live-endreplay" disabled>Back to live</button>
+            </div>
+            <div class="table-scroll"><table id="live-rows" class="small mono" aria-label="Replayed trace rows"><thead><tr><th>seq</th><th>ms</th><th>state</th><th>variant</th><th>yaw</th><th>chg</th><th>flare</th></tr></thead><tbody></tbody></table></div>
+            <ul id="live-events" class="small muted"></ul>
+            <h3 class="sub">Failure tests</h3>
+            <div class="row">
+              <button type="button" id="live-lose-gpu">Simulate GPU loss</button>
+              <label><input type="checkbox" id="live-slow" /> Slow rendering (+45 ms/frame)</label>
+            </div>
+            <div class="row">
+              <label>Asset delay <select id="live-asset-delay" aria-label="Asset delay"><option value="0">0 ms</option><option value="3000">3000 ms</option><option value="20000">20000 ms</option></select></label>
+              <label><input type="checkbox" id="live-asset-fail" /> Fail asset loads</label>
+            </div>
+            <p class="small muted">Failure tests apply to the next preflight (Retry live). The audience view never shows these controls.</p>
           </section>
           <section aria-labelledby="h-packages">
             <h2 id="h-packages">Installed packages</h2>

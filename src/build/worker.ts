@@ -7,6 +7,7 @@
 import { closeCaptureBrowser } from './capture.ts'
 import { CancelledError, MediaError } from './ffmpeg.ts'
 import { buildPackage, type BuildOptions, type BuildSource } from './pipeline.ts'
+import { buildLiveEdition } from './live.ts'
 import { ToolMissingError } from '../server/tools.ts'
 
 const out = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`)
@@ -34,7 +35,8 @@ process.stdin.on('data', (chunk: Buffer) => {
 
 async function run() {
   try {
-    const result = await buildPackage(job!.source, { ...job!.options, signal: controller.signal, onProgress: (p) => out({ type: 'progress', ...p }) })
+    const build = job!.options.edition === 'live' ? buildLiveEdition : buildPackage
+    const result = await build(job!.source, { ...job!.options, signal: controller.signal, onProgress: (p) => out({ type: 'progress', ...p }) })
     out({ type: 'result', result })
   } catch (error) {
     const kind = error instanceof CancelledError ? 'cancelled' : error instanceof ToolMissingError ? 'tool' : error instanceof MediaError ? 'media' : 'other'

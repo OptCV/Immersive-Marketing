@@ -3,8 +3,16 @@
 // frame from the validated track (or a calibration pattern), maps it through
 // the installation profile and hands it to the newest-frame-only sender.
 // It never advances its own animation clock.
+//
+// Live editions (T18, D43) add one versioned command: the page names the frame,
+// an allowlisted variant and a normalized accent position and mix taken from
+// the same evaluated viewer state it draws. The hub picks that variant's
+// approved base track, mixes the bounded accent in linear light with the shared
+// pure function, then maps once through the profile (gains and ceiling). The
+// browser never chooses a colour, a destination or a brightness above the cap.
 import { z } from 'zod'
 import type { InstallationProfile } from '../core/profile.ts'
+import { applyAccent } from '../lighting/accent.ts'
 import { blackFrame, mapFrame, testPattern } from '../lighting/mapping.ts'
 import type { EdgeLayout } from '../lighting/layout.ts'
 import { EpochGate } from '../player/media-clock.ts'
@@ -20,6 +28,19 @@ export const clientMessage = z.discriminatedUnion('type', [
     state: z.enum(['playing', 'paused', 'stalled']),
   }),
   z.strictObject({ type: z.literal('pattern'), epoch: z.number().int().min(0), seq: z.number().int().min(0), pattern: z.enum(['edges', 'travel']), step: z.number().int() }),
+  z.strictObject({
+    type: z.literal('live'),
+    v: z.literal(1),
+    packageId: z.string().max(128),
+    epoch: z.number().int().min(0),
+    seq: z.number().int().min(0),
+    frame: z.number().int().min(0),
+    variant: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+    accent: z.strictObject({ x: z.number().min(0).max(1), mix: z.number().min(0).max(1) }),
+    /** Visual fade level (1 = normal); never raises brightness. */
+    level: z.number().min(0).max(1),
+    state: z.enum(['playing', 'paused', 'stalled']),
+  }),
   z.strictObject({ type: z.literal('settings'), brightness: z.number().min(0).max(1) }),
   z.strictObject({ type: z.literal('stop') }),
   z.strictObject({ type: z.literal('resume') }),
@@ -27,6 +48,20 @@ export const clientMessage = z.discriminatedUnion('type', [
 export type ClientMessage = z.infer<typeof clientMessage>
 
 export type Track = { packageId: string; bytes: Uint8Array; layout: EdgeLayout; frames: number }
+
+/** A live edition's approved light: one base track per variant and the accent bounds (from the verified package). */
+export type LiveLight = {
+  packageId: string
+  layout: EdgeLayout
+  frames: number
+  tracks: Record<string, Uint8Array>
+  accent: { maxMix: number; falloff: number; colors: Record<string, string> }
+}
+
+/** With no live command for this long, the strip holds the base light dimmed, without accent (no flash). */
+export const LIVE_EXPIRY_MS = 2000
+
+export type LiveStatus = { packageId: string; variant: string | null; frame: number; x: number; mix: number; at: number; expired: boolean; clamped: number; rejectedVariants: number } | null
 
 /** Dim level for stalls (conservative, never a flash). */
 export const STALL_DIM = 0.3
@@ -47,7 +82,8 @@ export type HubStatus = {
   cap: number
   packageId: string | null
   output: 'running' | 'stopped' | 'failed'
-  mode: 'track' | 'pattern' | 'idle'
+  mode: 'track' | 'pattern' | 'live' | 'idle'
+  live: LiveStatus
   dropped: { stale: number; invalid: number; notOwner: number }
   sender: SenderStats
   physical: PhysicalStatus
@@ -64,6 +100,8 @@ export class DeviceHub {
   private dropped = { stale: 0, invalid: 0, notOwner: 0 }
   private physical: { sink: PhysicalSink; sender: LatestFrameSender; since: number; lastFrameAt: number } | null = null
   private lastDisarm: string | null = null
+  private live: LiveLight | null = null
+  private liveState: NonNullable<LiveStatus> | null = null
 
   constructor(
     private sink: LightSink,
@@ -76,6 +114,37 @@ export class DeviceHub {
     if (track && track.bytes.length !== track.frames * track.layout.reduce((a, b) => a + b, 0) * 3) throw new Error('lighting track length does not match its declaration')
     this.track = track
     this.gate.reset()
+  }
+
+  /** Load (or clear) a live edition's per-variant light. Lengths are checked against the declaration. */
+  setLive(live: LiveLight | null): void {
+    if (live) {
+      const stride = live.layout.reduce((a, b) => a + b, 0) * 3
+      for (const [k, t] of Object.entries(live.tracks)) if (t.length !== live.frames * stride) throw new Error(`live track ${k} length does not match its declaration`)
+      for (const k of Object.keys(live.tracks)) if (!/^#[0-9A-Fa-f]{6}$/.test(live.accent.colors[k] ?? '')) throw new Error(`live track ${k} has no approved accent colour`)
+    }
+    this.live = live
+    this.liveState = live ? { packageId: live.packageId, variant: null, frame: 0, x: 0.5, mix: 0, at: 0, expired: false, clamped: 0, rejectedVariants: 0 } : null
+    this.gate.reset()
+  }
+
+  /** Logical (canonical slot) light for a live command: variant base + bounded accent. Pure apart from counters. */
+  liveFrame(variant: string, frame: number, x: number, mix: number): Uint8Array | null {
+    const live = this.live
+    const base = live?.tracks[variant]
+    if (!live || !base || frame >= live.frames) return null
+    const stride = live.layout.reduce((a, b) => a + b, 0) * 3
+    const logical = base.slice(frame * stride, (frame + 1) * stride)
+    return applyAccent(logical, live.layout, x, Math.min(mix, live.accent.maxMix), live.accent.colors[variant]!, live.accent.falloff)
+  }
+
+  /** Periodic housekeeping (the service calls it twice a second): expire an abandoned live accent to a dim base. */
+  tick(now = Date.now()): void {
+    const st = this.liveState
+    if (this.mode !== 'live' || this.stopped || !st || st.expired || !st.variant || now - st.at <= LIVE_EXPIRY_MS) return
+    st.expired = true
+    const logical = this.liveFrame(st.variant, st.frame, 0.5, 0)
+    if (logical && this.live) this.submit(mapFrame(logical, this.live.layout, this.profile, this.brightness * STALL_DIM), { epoch: 0, seq: 0, frame: st.frame })
   }
 
   setProfile(profile: InstallationProfile): void {
@@ -157,6 +226,33 @@ export class DeviceHub {
         this.submit(mapFrame(logical, this.track.layout, this.profile, this.brightness * level), msg)
         return null
       }
+      case 'live': {
+        const live = this.live
+        if (!live || msg.packageId !== live.packageId || msg.frame >= live.frames) {
+          this.dropped.invalid++
+          return null
+        }
+        if (!live.tracks[msg.variant]) {
+          // Only the package's own variants exist on this side; anything else is refused.
+          this.dropped.invalid++
+          this.liveState!.rejectedVariants++
+          return null
+        }
+        if (!this.gate.accept(msg.epoch, msg.seq)) {
+          this.dropped.stale++
+          return null
+        }
+        if (this.stopped) return null
+        const st = this.liveState!
+        if (msg.accent.mix > live.accent.maxMix) st.clamped++
+        const mix = Math.min(msg.accent.mix, live.accent.maxMix)
+        const logical = this.liveFrame(msg.variant, msg.frame, msg.accent.x, mix)!
+        Object.assign(st, { variant: msg.variant, frame: msg.frame, x: msg.accent.x, mix, at: Date.now(), expired: false })
+        this.mode = 'live'
+        const level = msg.level * (msg.state === 'stalled' ? STALL_DIM : 1)
+        this.submit(mapFrame(logical, live.layout, this.profile, this.brightness * level), msg)
+        return null
+      }
       case 'pattern': {
         if (!this.gate.accept(msg.epoch, msg.seq)) {
           this.dropped.stale++
@@ -227,6 +323,7 @@ export class DeviceHub {
       packageId: this.track?.packageId ?? null,
       output: this.stopped ? 'stopped' : s.state === 'failed' ? 'failed' : 'running',
       mode: this.mode,
+      live: this.liveState ? { ...this.liveState } : null,
       dropped: { ...this.dropped },
       sender: { ...s },
       physical: this.physical

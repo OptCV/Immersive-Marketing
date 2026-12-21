@@ -50,15 +50,16 @@ Inspect the working tree and STATUS.md. Recover any partial work before adding f
 
 The [AUREL project](examples/aurel/campaign.json), [scene](examples/aurel/scene.json) and [cues](examples/aurel/cues.json) define the first build target. The built-in artwork generators still need implementation. The two [warm](examples/briefs/golden-hour.json) and [cool](examples/briefs/blue-hour.json) briefs test reuse. Both [100-zone](examples/profiles/virtual-100.json) and [reversed 200-LED](examples/profiles/reversed-200.json) profiles are simulated. No network destination is included.
 
-## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge 159 · FFmpeg 9.1, 2026-12-20, M1–M6 software)
+## Working commands (verified on Windows 11 · Bun 1.4.0 · Edge 159 · FFmpeg 9.1, 2026-12-20, M1–M7 software)
 
-Six software milestones are implemented:
+Seven software milestones are implemented:
 - the AUREL browser demonstration runs from a local loopback service;
 - designers duplicate, create from a brief, edit, replace the product, save and reopen campaigns;
 - saved revisions export to verified offline playback packages (video, lighting track, poster) with a separate approval proof, and finished MP4s import as flattened projects;
 - a local player installs and plays packages offline with simulated LEDs, and can drive a WLED controller over DDP after explicit arming (tested on loopback only);
 - the Studio simulates a viewer with mouse, wheel, drag and keyboard (presence, position, approach, two viewers, swipe, raise, reset) and replays recorded traces through one behavior reducer (M6);
-- interactive campaigns put real 3D products (local GLB files, checked on import) in the subject slot, switch Gold and Blue variants as one update, and export the saved default, including its 3D motion, as an ordinary package (M6).
+- interactive campaigns put real 3D products (local GLB files, checked on import) in the subject slot, switch Gold and Blue variants as one update, and export the saved default, including its 3D motion, as an ordinary package (M6);
+- the same saved revision can also be exported as a live edition, which the local player runs in real time with the Studio's evaluator, 3D pass and behavior reducer, falling back to the approved film on any failure, with per-product light and a bounded viewer accent (M7).
 
 Preview needs no FFmpeg. Export and import need FFmpeg and ffprobe (`winget install --id Gyan.FFmpeg`, then open a new terminal). The player needs neither. No cloud account, WSL, Docker, camera or internet is needed. The [release readiness report](docs/RELEASE_READINESS.md) lists what is verified and what remains for the field pilot.
 
@@ -67,7 +68,7 @@ bun install            # dependencies from bun.lock
 bun run doctor         # toolchain, ports, workspace, reference validity, optional tools
 bun run demo           # build, then open http://127.0.0.1:4317/ (Ctrl+C stops)
 bun run dev            # Vite UI http://127.0.0.1:5173/ + service :4317 (Ctrl+C stops both)
-bun run check          # type checks, headless + media + transport tests, build, M1–M6 browser walkthroughs
+bun run check          # type checks, headless + media + transport tests, build, M1–M7 browser walkthroughs
 bun run build          # production bundle in dist/
 bun run validate-ad ./examples/aurel                     # validate a source directory or workspace project
 bun run create-ad ./examples/briefs/blue-hour.json       # new project from a brief (add --canvas 1920x1080)
@@ -75,11 +76,15 @@ bun run build-ad ./examples/aurel --lighting hybrid      # export a package (abo
 bun run inspect-ad .\workspace\packages\<package-id>    # verify a package (file set, SHA-256, video, poster)
 bun run play-ad .\workspace\packages\<package-id> --simulate   # offline player: http://127.0.0.1:4320/player.html (?kiosk=1)
 bun run test:transport # DDP adapter against a UDP receiver on 127.0.0.1 only
+bun run build-ad <project-or-source> --edition live      # film package + live edition (workspace/live/<id>)
+bun run inspect-ad .\workspace\live\<live-id>           # verify a live edition (and its fallback film)
+bun run play-ad .\workspace\live\<live-id> --simulate  # live player; the film plays if preflight fails
+bun run perf-live .\workspace\live\<live-id> --minutes 10   # performance sample at 1080 × 1920
 ```
 
 Other commands:
 - `bun run test`: headless, media, player and transport tests. Media tests skip with a notice if FFmpeg or a browser is missing.
-- `bun run test:e2e`: browser walkthroughs, one process each; screenshots in `proofs/m1/` to `proofs/m6/`. Add `-- --skip-media` to skip export, player and the M6 3D walkthrough.
+- `bun run test:e2e`: browser walkthroughs, one process each; screenshots in `proofs/m1/` to `proofs/m7/`. Add `-- --skip-media` to skip export, player and the M6/M7 3D walkthroughs.
 - `bun run check -- --fast`: skip the browser walkthroughs.
 - `bun run demo -- --no-build --open`.
 

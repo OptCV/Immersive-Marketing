@@ -108,9 +108,53 @@ main {
   width: 100%;
   height: 100%;
 }
-#video {
+#video,
+#live {
   position: absolute;
   background: #000;
+}
+#live[hidden],
+#video[hidden] {
+  display: none;
+}
+#live-status[data-phase='live'] {
+  color: #7ee787;
+}
+#live-status[data-phase='fallback'] {
+  color: var(--warn);
+}
+.checks {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.checks li.fail {
+  color: #ff7b72;
+}
+#panel h3.sub {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.table-scroll {
+  max-height: 180px;
+  overflow: auto;
+}
+#live-rows {
+  border-collapse: collapse;
+  width: 100%;
+}
+#live-rows td,
+#live-rows th {
+  padding: 1px 4px;
+  text-align: right;
+}
+.mono {
+  font-family: Consolas, monospace;
+}
+#live-readout {
+  display: block;
+  white-space: pre-wrap;
+  margin: 4px 0;
 }
 #empty {
   position: absolute;
@@ -191,7 +235,8 @@ body.kiosk #stage {
   inset: 0;
   background: #000;
 }
-body.kiosk #video {
+body.kiosk #video,
+body.kiosk #live {
   inset: 0;
   width: 100% !important;
   height: 100% !important;

@@ -4,8 +4,8 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 
 ## Resume here
 
-- **Stage** · **M6 complete (T12–T15 verified, 2026-12-20). Next: M7 (T16–T18, live edition), not started.** M1–M5 remain verified. Post-M5 directions from `PostM5/` are merged into the [roadmap](docs/ROADMAP.md), [acceptance checks](docs/TESTING.md) and `AGENTS.md`. The kit's IDs T12–T22 and F02 were free and are used unchanged.
-- **Active task** · None. The kit says "Do not start M7 yet": M7 starts only when the user asks.
+- **Stage** · **M7 in progress (started 2026-12-20 on the user's request).** M6 complete (T12–T15 verified). M1–M5 remain verified. Post-M5 directions from `PostM5/` are merged into the [roadmap](docs/ROADMAP.md), [acceptance checks](docs/TESTING.md) and `AGENTS.md`. The kit's IDs T12–T22 and F02 were free and are used unchanged.
+- **Active task** · T16 `active`: live-package contract beside an unchanged v1 fallback.
 - **Next action** · When asked to start M7, begin with T16: a versioned live-package envelope beside an unchanged v1 fallback. Use `PostM5/guides/NEXT_PROMPTS.md` (M7) and `PLAYBACK_VISION.md`. First read `src/build/pipeline.ts` (`exportDocuments`), `src/core/variants.ts`, `src/render3d/three-models.ts` and `src/server/player-store.ts`.
 - **Current evidence** · Two consecutive `bun run check` runs passed with the final code: two strict type checks; 204 tests across 20 files (unit, integration, media, player, transport, models, compatibility); production build; 161 browser checks (M1 50, M2 31, M5 10, M3 13, M4 24, M6 32, plus restart). A clean copy of the Git-visible files (189, path with spaces), installed with `bun install --frozen-lockfile` (43 packages), also passed the full check.
 - **Last working launch** ·
@@ -14,7 +14,7 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
   - Environment: Windows 11, Bun 1.4.0, Edge 159, FFmpeg 9.1, three.js 0.187.0.
 - **Open blockers** · None for software. F01 (and the future F02) needs authorization and hardware.
 - **Output mode** · Simulation by default. DDP output is unarmed at every start (D33). No camera or microphone code exists (boundary test).
-- **Repository** · Branch `milestone-5`. Commits: "Initial commit", "Milestone-2", "Milestone-4", "Milestone-5". All M6 work is uncommitted; nothing has been committed or pushed. `PostM5/` (the user's kit) is untracked and unmodified. New tracked fixture `tests/fixtures/v1-package-m5/` (48 KB, `-text` in `.gitattributes`). `workspace/`, `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
+- **Repository** · Branch `milestone-6`. Commits: "Initial commit", "Milestone-2", "Milestone-4", "Milestone-5", "Milestone-6" (made by the user). M7 work is uncommitted. `PostM5/` (the user's kit) is untracked and unmodified. New tracked fixture `tests/fixtures/v1-package-m5/` (48 KB, `-text` in `.gitattributes`). `workspace/`, `proofs/`, `dist/`, `.cache/` and `node_modules/` are git-ignored.
 
 ## Task register
 
@@ -35,7 +35,9 @@ This is the single working handoff. Edit it as work progresses. Keep the task ID
 | T13 | Standard input and behavior on the 2D scene | verified | `tests/unit/interaction.test.ts` (13 tests; all 18 kit records equal `expected-replay.json`); M6 walkthrough T13 section (11 checks on the 2D reference at frame 120); `proofs/m6/01` |
 | T14 | GLB as a subject representation | verified | `tests/unit/models.test.ts` (17), `tests/integration/models.test.ts` (2), `tests/unit/interactive.test.ts` (12); M6 walkthrough 3D sections; `proofs/m6/02–05, 08, 09` reviewed |
 | T15 | Deliver and validate a reusable campaign | verified | M6 walkthrough: trace on real 3D, Blue default saved, Gold copy unchanged, v1 export played by the unchanged player, isolation; two separate full 3D captures byte-identical; `proofs/m6/06–07` |
-| T16–T18 | M7 live edition | not started | Starts only on request (kit gate). |
+| T16 | Live package contract | active | Started 2026-12-20 on the user's request. |
+| T17 | Live player and recovery | not started | Requires T16. |
+| T18 | Physical lighting and timing (simulated) | not started | Requires T17. |
 | T19–T20 | M8 one camera | not started | Requires M7. |
 | F01 | On-site hardware and business-day pilot | deferred | Requires a configured installation and authorization |
 | F02 | Responsive-installation pilot | deferred | Requires M7, M8, authorized equipment and consenting participants |

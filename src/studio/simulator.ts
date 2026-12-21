@@ -3,7 +3,7 @@
 // behavior reducer (core/interaction.ts), keeps the interaction clock, and
 // derives the evaluator's ViewerInput. Nothing here touches the saved source:
 // the simulation lives in transient Studio state and never reaches an export.
-import { NEUTRAL_VIEWER, type ViewerInput } from '../core/evaluate.ts'
+import { NEUTRAL_VIEWER } from '../core/evaluate.ts'
 import {
   DEFAULT_RULES,
   initialInteraction,
@@ -15,7 +15,8 @@ import {
   type InteractionView,
   type ViewerState,
 } from '../core/interaction.ts'
-import { parseTrace, traceRowToPacket, type ViewerTrace } from '../core/interaction-trace.ts'
+import { parseTrace, type ViewerTrace } from '../core/interaction-trace.ts'
+import { replayRow, viewerFromView, type ReplayRow } from '../core/viewer.ts'
 import { defaultVariantIndex, variantKeys } from '../core/variants.ts'
 import type { ValidatedProject } from '../core/validate.ts'
 import { store } from './store.ts'
@@ -24,7 +25,7 @@ import { store } from './store.ts'
 export const STEP = 0.05
 export const SWIPE = { minTravel: 0.25, maxMs: 600, dominance: 2 } as const
 
-export type ReplayRow = { seq: number; tMs: number; state: string; variant: string; yawDeg: number; changed: boolean; flare: boolean; swaps: number }
+export type { ReplayRow }
 export type ReplayState = { name: string; trace: ViewerTrace; next: number; rows: ReplayRow[] }
 
 export type SimulationState = {
@@ -55,20 +56,8 @@ function keysOf(project: ValidatedProject | null): string[] {
   return keys.length ? keys : ['authored']
 }
 
-export function viewerFromView(view: InteractionView): ViewerInput {
-  if (view.mode === 'idle' && !view.settling) return NEUTRAL_VIEWER
-  return {
-    present: true,
-    x: view.x,
-    y: view.y,
-    proximity: view.proximity,
-    yawDeg: view.yawDeg,
-    near: view.mode === 'near',
-    single: view.single,
-    flare: view.flareAmount,
-    flarePhase: view.flarePhase,
-  }
-}
+// Shared with the live player (core/viewer.ts).
+export { viewerFromView }
 
 function now(sim: SimulationState): number {
   // Strictly increasing session-relative milliseconds (the reducer rejects non-advancing time).
@@ -198,9 +187,7 @@ export const simulator = {
     const replay = sim?.replay
     if (!sim || !replay || replay.next >= replay.trace.rows.length) return false
     const row = replay.trace.rows[replay.next]!
-    const state = reduceInteraction(sim.state, traceRowToPacket(row, sim.session), sim.rules)
-    const view = interactionView(state, row.tMs, sim.rules)
-    const out: ReplayRow = { seq: row.seq, tMs: row.tMs, state: state.mode, variant: sim.keys[state.variantIndex] ?? '?', yawDeg: view.yawDeg, changed: state.changed, flare: view.flare, swaps: state.swaps }
+    const { state, view, record: out } = replayRow(sim.state, row, sim.session, sim.rules, sim.keys)
     const input: ViewerState = { present: row.count > 0, count: row.count, x: row.x, y: row.y ?? 0.5, proximity: row.proximity }
     const next: SimulationState = { ...sim, state, tMs: row.tMs, input, replay: { ...replay, next: replay.next + 1, rows: [...replay.rows, out] } }
     store.set({ simulation: next, viewer: viewerFromView(view) })

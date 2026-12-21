@@ -12,6 +12,7 @@ import { MediaError, type Quality } from '../build/ffmpeg.ts'
 import { flattenedDocuments, MAX_VIDEO_BYTES, normalizeVideo, type Fit } from '../build/normalize.ts'
 import { buildInWorker } from '../build/run-worker.ts'
 import { verifyPackage } from '../build/verify.ts'
+import { verifyLivePackage } from '../build/verify-live.ts'
 import { readSourceDirectory } from './examples.ts'
 import { fileResponse } from './range.ts'
 import { requireTool, resolveTool } from './tools.ts'
@@ -25,6 +26,7 @@ type Deps = { app: Hono; root: string; workspace: Workspace; jobs: JobManager; r
 export function registerMediaRoutes({ app, root, workspace: ws, jobs, references }: Deps): void {
   const packagesDir = join(ws.root, 'packages')
   const proofsDir = join(ws.root, 'proofs')
+  const liveDir = join(ws.root, 'live')
 
   const busy = (c: Context, error: unknown) => {
     if (error instanceof JobBusyError) return c.json({ error: error.message, job: error.running }, 409)
@@ -38,7 +40,9 @@ export function registerMediaRoutes({ app, root, workspace: ws, jobs, references
     label: string,
     load: () => Promise<{ documents: { campaign: unknown; scene: unknown; cues: unknown }; revision: number; assetRoot: string }>,
   ): Promise<Response> => {
-    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { lighting?: string; quality?: string }
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { lighting?: string; quality?: string; edition?: string }
+    const edition = (body.edition ?? 'standard') as 'standard' | 'live'
+    if (edition !== 'standard' && edition !== 'live') return c.json({ error: 'edition must be standard or live' }, 400)
     const mode = (body.lighting ?? 'hybrid') as LightingMode
     const quality = (body.quality ?? 'final') as Quality
     if (!['hybrid', 'cinematic', 'ambient'].includes(mode)) return c.json({ error: 'lighting must be hybrid, cinematic or ambient' }, 400)
@@ -47,9 +51,9 @@ export function registerMediaRoutes({ app, root, workspace: ws, jobs, references
       // Snapshot the saved revision now; later edits never leak into this build.
       const source = await load()
       const id = sourceId || String((source.documents.campaign as { id?: string }).id ?? 'campaign')
-      const job = jobs.start('build', `${label} r${source.revision} · ${mode}`, id, async ({ signal, progress }) => {
+      const job = jobs.start('build', `${label} r${source.revision} · ${mode}${edition === 'live' ? ' · film + live' : ''}`, id, async ({ signal, progress }) => {
         // Each build runs in its own short-lived worker process (D31).
-        const result = await buildInWorker({ ...source, sourceId: id }, { appRoot: root, workspaceRoot: ws.root, mode, quality, signal, onProgress: (p) => progress(p.phase, p.fraction, p.message) })
+        const result = await buildInWorker({ ...source, sourceId: id }, { appRoot: root, workspaceRoot: ws.root, mode, quality, edition, signal, onProgress: (p) => progress(p.phase, p.fraction, p.message) })
         return {
           packageId: result.packageId,
           videoReused: result.videoReused,
@@ -57,6 +61,7 @@ export function registerMediaRoutes({ app, root, workspace: ws, jobs, references
           warnings: result.warnings,
           location: result.packageDir,
           proof: join(result.proofDir, 'approval-sheet.png'),
+          ...(result.live ? { live: { packageId: result.live.packageId, location: result.live.dir, bytes: result.live.bytes, files: result.live.files, variants: result.live.variants } } : {}),
         }
       })
       return c.json({ job }, 202)
@@ -106,6 +111,30 @@ export function registerMediaRoutes({ app, root, workspace: ws, jobs, references
       }
     }
     return c.json({ builds: out.sort((a, b) => String(b.builtAt).localeCompare(String(a.builtAt))) })
+  })
+
+  /** Live editions built from a source, newest first (T16). */
+  app.get('/api/projects/:id/live', async (c) => {
+    const id = c.req.param('id')
+    const out = []
+    for (const name of (await readdir(liveDir).catch(() => [] as string[])).filter((n) => PACKAGE_ID.test(n))) {
+      try {
+        const m = JSON.parse(await readFile(join(liveDir, name, 'live-manifest.json'), 'utf8'))
+        if (m.sourceId === id) out.push({ packageId: m.packageId, sourceRevision: m.sourceRevision, builtAt: m.builtAt, fallbackPackageId: m.fallback?.packageId, variants: m.variants, defaultVariant: m.defaultVariant, bytes: (m.files as { bytes: number }[]).reduce((a, f) => a + f.bytes, 0), files: m.files.length + 1 })
+      } catch {
+        // Not a live edition (or damaged): GET /api/live/:id reports why.
+      }
+    }
+    return c.json({ editions: out.sort((a, b) => String(b.builtAt).localeCompare(String(a.builtAt))) })
+  })
+
+  app.get('/api/live/:id', async (c) => {
+    const id = c.req.param('id')
+    if (!PACKAGE_ID.test(id)) return c.json({ error: 'Not found' }, 404)
+    const report = await verifyLivePackage(join(liveDir, id))
+    if (!report.manifest && report.errors[0]?.includes('not a readable directory')) return c.json({ error: 'Not found' }, 404)
+    const { project: _p, ...rest } = report
+    return c.json({ ...rest, location: join(liveDir, id) })
   })
 
   app.get('/api/packages/:id', async (c) => {

@@ -11,7 +11,7 @@ import { SimulatedReceiver } from '../devices/simulator.ts'
 import { DdpSink } from '../devices/ddp.ts'
 import { installLocalGuards, isLoopbackHost, isLoopbackOrigin } from './app.ts'
 import { SERVICE_VERSION } from './config.ts'
-import { PlayerError, PlayerStore, type Recovery } from './player-store.ts'
+import { LIVE_START_LIMIT, PlayerError, PlayerStore, type Recovery } from './player-store.ts'
 import { fileResponse } from './range.ts'
 import { serveStaticFile } from './static.ts'
 import { aliveResponse, serveVerified } from './loopback.ts'
@@ -42,13 +42,30 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
   const hub = new DeviceHub(receiver, profile)
   let lastWarning: string | null = recovery.notes.at(-1) ?? null
 
+  /** Test-only delays and failures for live runtime asset requests (operator review page). */
+  let assetInjection = { delayMs: 0, fail: false }
+
   const loadTrack = async (id: string | null) => {
+    hub.setLive(null)
     if (!id) return hub.setTrack(null)
     const m = await store.manifest(id)
     const path = store.filePath(id, 'lighting.rgb')
     if (!m || !path) return hub.setTrack(null)
     try {
       hub.setTrack({ packageId: id, bytes: new Uint8Array(await readFile(path)), layout: m.lighting.edges, frames: m.lighting.frames })
+      const live = await store.liveManifest(id)
+      if (live) {
+        // Per-variant base tracks and the approved accent bounds, from the verified edition only.
+        const tracks: Record<string, Uint8Array> = {}
+        for (const [key, rel] of Object.entries(live.lighting.tracks)) {
+          const file = await store.runtimePath(id, rel)
+          if (!file) throw new Error(`track ${rel} is not part of the edition`)
+          tracks[key] = new Uint8Array(await readFile(file))
+        }
+        const accentFile = await store.runtimePath(id, live.runtime.accent)
+        const accent = JSON.parse(await readFile(accentFile!, 'utf8')) as { maxMix: number; falloff: number; colors: Record<string, string> }
+        hub.setLive({ packageId: id, layout: live.lighting.edges, frames: live.lighting.frames, tracks, accent: { maxMix: accent.maxMix, falloff: accent.falloff, colors: accent.colors } })
+      }
     } catch (error) {
       hub.setTrack(null)
       lastWarning = `Lighting for ${id} is unavailable: ${(error as Error).message}. The video continues without light.`
@@ -76,6 +93,7 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
   const expiryMs = opts.armExpiryMs ?? ARM_EXPIRY_MS
   const statusTimer = setInterval(() => {
     // Physical session expiry: no frames (or no owner) for too long → disarm with blackout.
+    hub.tick()
     const last = hub.physicalLastFrameAt
     if (last !== null && (hub.status().owner === null || Date.now() - last > expiryMs)) void hub.disarm('the session expired (no frames)')
     const status = hub.status()
@@ -93,8 +111,13 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
 
   app.get('/api/player/state', async (c) => {
     const active = store.active
+    const live = active ? await store.liveManifest(active) : null
+    const health = live && active ? await store.liveHealth(active) : null
     return c.json({
       active,
+      edition: live ? 'live' : 'standard',
+      live,
+      liveHealth: health ? { ...health, limit: LIVE_START_LIMIT, blocked: health.attempts >= LIVE_START_LIMIT } : null,
       manifest: active ? await store.manifest(active) : null,
       packages: await store.list(),
       profiles: await store.profiles(),
@@ -131,6 +154,54 @@ export async function startPlayerServer(opts: { playerRoot: string; staticDir?: 
     } catch (error) {
       return fail(c, error)
     }
+  })
+
+  // ---- Live editions (T17): runtime members, start health and test injection.
+  app.get('/api/player/packages/:id/runtime/*', async (c) => {
+    const id = c.req.param('id')
+    const rel = decodeURIComponent(new URL(c.req.url).pathname.split('/runtime/').slice(1).join('/runtime/'))
+    const path = await store.runtimePath(id, `runtime/${rel}`)
+    if (!path) return c.json({ error: 'Not found' }, 404)
+    if (/\.(glb|png|jpg|webp)$/.test(rel)) {
+      if (assetInjection.delayMs) await new Promise((r) => setTimeout(r, assetInjection.delayMs))
+      if (assetInjection.fail) return c.json({ error: 'Injected asset failure (test)' }, 503)
+    }
+    const type = rel.endsWith('.json') ? 'application/json' : rel.endsWith('.glb') ? 'model/gltf-binary' : rel.endsWith('.png') ? 'image/png' : rel.endsWith('.jpg') ? 'image/jpeg' : rel.endsWith('.webp') ? 'image/webp' : 'application/octet-stream'
+    try {
+      return await fileResponse(path, c.req.raw, type)
+    } catch {
+      return c.json({ error: 'Not found' }, 404)
+    }
+  })
+
+  /** The page reports live starts and outcomes; unfinished starts accumulate across restarts (D42). */
+  app.post('/api/player/live/report', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { packageId?: unknown; event?: unknown; reason?: unknown }
+    if (typeof body.packageId !== 'string' || body.packageId !== store.active || !(await store.liveManifest(body.packageId))) return c.json({ error: 'not the active live edition' }, 409)
+    const reason = typeof body.reason === 'string' ? body.reason.slice(0, 300) : undefined
+    let health
+    if (body.event === 'attempt') health = await store.setLiveHealth(body.packageId, { attempt: true })
+    else if (body.event === 'healthy') health = await store.setLiveHealth(body.packageId, null)
+    else if (body.event === 'fallback') {
+      health = await store.setLiveHealth(body.packageId, { ...(reason ? { reason } : {}) })
+      lastWarning = `Live playback fell back to the approved film: ${reason ?? 'unknown reason'}`
+    } else return c.json({ error: 'event must be attempt, healthy or fallback' }, 400)
+    return c.json({ health: { ...health, limit: LIVE_START_LIMIT, blocked: health.attempts >= LIVE_START_LIMIT } })
+  })
+
+  /** Operator retry: clears the unfinished-start count so the next start tries live again. */
+  app.post('/api/player/live/retry', async (c) => {
+    const id = store.active
+    if (!id || !(await store.liveManifest(id))) return c.json({ error: 'No live edition is active' }, 409)
+    return c.json({ health: await store.setLiveHealth(id, null) })
+  })
+
+  app.post('/api/player/inject-assets', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { delayMs?: unknown; fail?: unknown }
+    const delayMs = Number(body.delayMs ?? 0)
+    if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 30_000) return c.json({ error: 'delayMs must be 0–30000' }, 400)
+    assetInjection = { delayMs, fail: body.fail === true }
+    return c.json({ assets: assetInjection })
   })
 
   /** Controlled failure injection for the simulated receiver only. */

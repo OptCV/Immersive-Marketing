@@ -83,4 +83,21 @@ Physical output is **opt-in and starts unarmed every time**. It has been tested 
 
 ## Packages from interactive (3D) campaigns
 
-Campaigns with real 3D products and viewer variants (M6) still export ordinary packages: the same four files, with the 3D motion already rendered into `video.mp4`. Install and play them exactly like any other package. The player needs no GPU features, model files or project sources, and it never shows the Studio's viewer simulation. Live interactive playback is a later milestone (M7) and is not part of this player.
+Campaigns with real 3D products and viewer variants (M6) still export ordinary packages: the same four files, with the 3D motion already rendered into `video.mp4`. Install and play them exactly like any other package. The player needs no GPU features, model files or project sources, and it never shows the Studio's viewer simulation.
+
+## Live editions (M7)
+
+A live edition folder (it contains `live-manifest.json`, `runtime/` and `fallback/`) plays the campaign's scene in real time, with the approved film inside it as a fallback. Install it the same way: `bun run inspect-ad <folder>`, then `bun run play-ad <folder> --simulate`. Players from before M7 refuse this folder; give them the separate standard package or the `fallback/` folder.
+
+- **Start.** The review page shows a *Live edition* panel. Before switching, the player checks the scene, fonts, artwork, WebGL 2, the models, the light tracks, the film's readiness and a few warm frames at the display size. The poster stays on screen meanwhile, and the film plays instead if any check fails. The panel lists each check.
+- **No camera yet.** Without input the ad plays its authored animation with the saved default product. *Operator test input* replays a recorded viewer trace: **Step** and **Run all** hold the trace's frame, as in the Studio; **Play in real time** feeds it while the ad runs. Input that stops arriving returns the ad to neutral after 1.5 s.
+- **Fallback.** A lost GPU, a model failure, repeated render errors or rendering that stays slow (after the player has lowered its internal resolution twice) switch to the approved film at the same moment. Picture and light switch together; a non-default product fades to a dim neutral first. The player never retries by itself: press **Retry live** after fixing the cause. If three starts in a row do not reach a healthy 20 s run (for example a kiosk that keeps crashing), later starts open the film directly until someone presses **Retry live**.
+- **Failure tests** (review page only): *Simulate GPU loss*, *Slow rendering*, *Asset delay* and *Fail asset loads*. The last two apply to the next start or retry. `?webgl=off` forces the no-WebGL path.
+- **Light.** The strip shows the active product's approved light plus a small accent toward a single visitor's side, never above the profile's ceiling; it has no accent for groups. Disarmed start, arming and blackout are unchanged.
+- **Performance sample.** `bun run perf-live <folder> --minutes 10` runs the kiosk at 1080 × 1920 and writes a report to `proofs/m7/`. A result from the studio workstation does not certify a display computer: run it on the display itself.
+
+| Symptom | What happens | What to do |
+| --- | --- | --- |
+| Live panel shows *Approved film (fallback)* | The film plays with its light | Read the reason; fix; **Retry live** |
+| *live start did not complete 3 times* | Film opens directly at every start | Check the GPU and driver; **Retry live** |
+| Live edition refused at install | Previous selection keeps playing | `inspect-ad` names the file; copy it again |

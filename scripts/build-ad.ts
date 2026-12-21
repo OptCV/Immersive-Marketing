@@ -1,5 +1,6 @@
 // bun run build-ad <source-directory> [--lighting hybrid|cinematic|ambient] [--quality final|draft]
-//                  [--poster <frame>] [--workspace <dir>]
+//                  [--edition standard|live] [--poster <frame>] [--workspace <dir>]
+// --edition live also publishes a live edition (workspace/live/<id>) around the film (T16).
 // Renders the saved source with the shared renderer, encodes a silent CFR H.264
 // video, compiles the lighting track, and publishes an immutable package plus a
 // separate approval proof in the workspace. Ctrl+C cancels and cleans up.
@@ -9,6 +10,7 @@ import type { LightingMode } from '../src/lighting/cues.ts'
 import { closeCaptureBrowser } from '../src/build/capture.ts'
 import { CancelledError, MediaError, type Quality } from '../src/build/ffmpeg.ts'
 import { buildPackage } from '../src/build/pipeline.ts'
+import { buildLiveEdition } from '../src/build/live.ts'
 import { readSourceDirectory } from '../src/server/examples.ts'
 import { ToolMissingError } from '../src/server/tools.ts'
 import { ROOT } from './lib.ts'
@@ -21,8 +23,9 @@ const flag = (name: string) => {
 const target = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1]!.startsWith('--')))
 const mode = (flag('--lighting') ?? 'hybrid') as LightingMode
 const quality = (flag('--quality') ?? 'final') as Quality
-if (!target || !['hybrid', 'cinematic', 'ambient'].includes(mode) || !['final', 'draft'].includes(quality)) {
-  console.error('Usage: bun run build-ad <source-directory> [--lighting hybrid|cinematic|ambient] [--quality final|draft] [--poster <frame>] [--workspace <dir>]')
+const edition = flag('--edition') ?? 'standard'
+if (!target || !['hybrid', 'cinematic', 'ambient'].includes(mode) || !['final', 'draft'].includes(quality) || !['standard', 'live'].includes(edition)) {
+  console.error('Usage: bun run build-ad <source-directory> [--lighting hybrid|cinematic|ambient] [--quality final|draft] [--edition standard|live] [--poster <frame>] [--workspace <dir>]')
   process.exit(2)
 }
 const dir = resolve(process.cwd(), target)
@@ -46,10 +49,10 @@ process.on('SIGINT', () => {
   controller.abort()
 })
 
-console.log(`\nbuild-ad · ${target} · ${sourceId} r${revision} · ${mode} lighting · ${quality}\n`)
+console.log(`\nbuild-ad · ${target} · ${sourceId} r${revision} · ${mode} lighting · ${quality} · ${edition === 'live' ? 'film + live edition' : 'standard film'}\n`)
 let lastLine = ''
 try {
-  const result = await buildPackage(
+  const result = await (edition === 'live' ? buildLiveEdition : buildPackage)(
     { documents, assetRoot, sourceId, revision },
     {
       appRoot: ROOT,
@@ -71,8 +74,13 @@ try {
   console.log(`  ✓ proof     ${join(result.proofDir, 'approval-sheet.png')}`)
   console.log(`  ✓ video     ${result.videoReused ? 'reused from cache (no visual input changed)' : 'captured and encoded'} · key ${result.videoKey}`)
   for (const f of result.manifest.files) console.log(`  · ${f.path.padEnd(12)} ${String(f.bytes).padStart(10)} bytes  sha256 ${f.sha256.slice(0, 16)}…`)
+  if (result.live) {
+    console.log(`  ✓ live      ${result.live.dir}`)
+    console.log(`  · ${result.live.files} files · ${(result.live.bytes / 1e6).toFixed(2)} MB · variants ${result.live.variants.join(', ')} · fallback ${result.packageId}`)
+    for (const [k, v] of Object.entries(result.live.trackSources)) console.log(`  · light ${k.padEnd(10)} ${v}`)
+  }
   for (const w of result.warnings) console.log(`  ! ${w}`)
-  console.log(`\nDone in ${result.seconds.toFixed(1)} s. Inspect it: bun run inspect-ad "${result.packageDir}"\n`)
+  console.log(`\nDone in ${result.seconds.toFixed(1)} s. Inspect it: bun run inspect-ad "${result.live?.dir ?? result.packageDir}"\n`)
 } catch (error) {
   if (process.stdout.isTTY) process.stdout.write('\n')
   if (error instanceof CancelledError) console.error('\n  ✗ Cancelled. Nothing was published; earlier packages are untouched.\n')
